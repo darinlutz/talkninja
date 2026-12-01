@@ -30,7 +30,7 @@ import { MINIMUM_AGE, POLICY_VERSIONS, acceptsCurrentTerms } from '../src/lib/po
 import { RETENTION_KEYS, RETENTION_RULES, cutoff, retentionDays } from '../src/lib/retentionRules.ts';
 import { AI_MODELS, AI_MODEL_PROVIDERS } from '../src/lib/aiModelList.ts';
 import { EXPORTED_TABLES, NOT_EXPORTED } from '../src/lib/personalDataExport.ts';
-import { SPEAKING_PASS_SCORE, SPEECH_RECOGNITION_LOCALES, bestSpokenAttempt, scoreSpokenAttempt } from '../src/lib/speechPractice.ts';
+import { SCRIBE_LANGUAGE_CODES, SPEAKING_PASS_SCORE, SPEECH_RECOGNITION_LOCALES, gradeSpokenAttempt, gradeSpokenWords, saidWholeSentence, scoreSpokenAttempt } from '../src/lib/speechPractice.ts';
 import { LANGUAGES } from '../src/lib/languages.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -193,17 +193,25 @@ describe('legal documents', () => {
     assert.ok(docText(privacyPolicy).includes('do not record your voice'));
     assert.ok(!AI_MODELS.some((m) => m.startsWith('deepseek')));
     assert.ok(!AI_MODEL_PROVIDERS.includes('DeepSeek'));
-    // Speak practice (Reading & Speaking tab) uses the browser's own speech recognition; we never receive the audio
-    const MIC_FILES = ['src/components/SpeakPractice.tsx'];
+    // Speak practice (Reading & Speaking tab) streams the microphone from the browser straight to ElevenLabs Scribe,
+    // or uses the browser's own speech recognition; our server never receives the audio
+    const MIC_FILES = ['src/components/SpeakPractice.tsx', 'src/lib/scribeRecognizer.ts'];
     assert.ok(docText(privacyPolicy).includes('Speaking practice'));
     assert.ok(docText(privacyPolicy).includes('We do not receive or store your audio'));
+    assert.ok(docText(privacyPolicy).includes('sends what you say directly to ElevenLabs'));
+    assert.ok(SERVICE_PROVIDERS.find((p) => p.name === 'ElevenLabs').data.includes('your voice'));
     assert.ok(fs.readFileSync(path.join(ROOT, 'next.config.js'), 'utf8').includes('microphone=(self)'));
     for (const { file, text } of FILES) {
       if (MIC_FILES.includes(file)) {
-        // Recognition in the browser only: never recorded or uploaded
-        assert.ok(!/getUserMedia|MediaRecorder|fetch\(/.test(text), `${file} must not record or upload audio`);
+        // Never recorded, and never uploaded to us: the only request is for the session URL, and the audio goes only
+        // over the WebSocket to the URL that request returned
+        assert.ok(!/MediaRecorder|localStorage|indexedDB/.test(text), `${file} must not record or keep audio`);
+        const fetches = [...text.matchAll(/fetch\(\s*([^,)]+)/g)].map((m) => m[1].trim());
+        assert.ok(fetches.every((target) => target === "'/api/speech-recognition'"), `${file} fetches only the session URL`);
+        assert.ok(!/new WebSocket\((?!url\))/.test(text), `${file} opens a WebSocket only to the URL the server gave`);
         continue;
       }
+      assert.ok(!/new WebSocket\(/.test(text), `${file} opens a WebSocket; check what it sends against the Privacy Policy`);
       assert.ok(!/getUserMedia|MediaRecorder|SpeechRecognition/.test(text), `${file} uses the microphone; update the Privacy Policy first`);
       assert.ok(!text.includes('api.deepseek.com'), file);
     }
@@ -228,9 +236,47 @@ describe('speaking practice scores', () => {
     assert.ok(scoreSpokenAttempt('Good morning', 'banana', 'en-US') < SPEAKING_PASS_SCORE);
   });
   test('the best alternative is used, and every language has a recognition locale', () => {
-    assert.deepEqual(bestSpokenAttempt('good night', ['good knight', 'good night']), { transcript: 'good night', score: 100 });
+    assert.equal(scoreSpokenAttempt('good night', 'good knight', 'en-US'), 100);
+    // Each word keeps its best result across the alternatives
+    const across = gradeSpokenAttempt('good morning friend', ['good mourning fiend', 'could morning friend']);
+    assert.equal(across.score, 100);
+    assert.equal(scoreSpokenAttempt('good morning friend', 'good banana friend', 'en-US') < SPEAKING_PASS_SCORE, true);
     assert.equal(SPEAKING_PASS_SCORE, 80);
     for (const language of LANGUAGES) assert.ok(SPEECH_RECOGNITION_LOCALES[language], language);
+    // Scribe knows every language but Latin, which falls back to the browser's recognition
+    for (const language of LANGUAGES) assert.equal(Boolean(SCRIBE_LANGUAGE_CODES[language]), language !== 'Latin', language);
+    for (const language of Object.keys(SCRIBE_LANGUAGE_CODES)) assert.ok(LANGUAGES.includes(language), language);
+  });
+  const graded = (parts) => parts.filter((p) => p.grade).map((p) => `${p.text}:${p.grade}`);
+  test('the Speak box shows only the sentence\'s words, as they are reached, each graded', () => {
+    assert.deepEqual(gradeSpokenWords('Tôi muốn uống', '', 'vi-VN'), []);
+    // Still speaking: only the words reached so far, in the sentence's own spelling
+    assert.deepEqual(graded(gradeSpokenWords('Tôi muốn uống cà phê.', 'tôi muốn', 'vi-VN')), ['Tôi:correct', 'muốn:correct']);
+    // The benefit of the doubt: a small slip (a missing letter, a missing tone mark, a doubled letter, a homophone
+    // spelling, a number as digits, a filler word) is still correct; a different word is wrong
+    assert.deepEqual(graded(gradeSpokenWords('good morning', 'good mornin', 'en-US', true)), ['good:correct', 'morning:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('good morning', 'goo morning', 'en-US', true)), ['good:correct', 'morning:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('Tôi muốn uống', 'tôi muôn uống', 'vi-VN', true)), ['Tôi:correct', 'muốn:correct', 'uống:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('Tôi muốn uống', 'toi muon uong', 'vi-VN', true)), ['Tôi:correct', 'muốn:correct', 'uống:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('I want to go', 'I want too go', 'en-US', true)), ['I:correct', 'want:correct', 'to:correct', 'go:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('I have two cats', 'I have 2 cats', 'en-US', true)), ['I:correct', 'have:correct', 'two:correct', 'cats:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('the big dog', 'the um big dog', 'en-US', true)), ['the:correct', 'big:correct', 'dog:correct']);
+    assert.deepEqual(graded(gradeSpokenWords('cat', 'car', 'en-US', true)), ['cat:close']);
+    assert.deepEqual(graded(gradeSpokenWords('good morning friend', 'good banana friend', 'en-US', true)), ['good:correct', 'morning:wrong', 'friend:correct']);
+    // Finished: words never said are wrong, and the sentence's punctuation comes back
+    const finished = gradeSpokenWords('Hello there!', 'hello', 'en-US', true);
+    assert.deepEqual(graded(finished), ['Hello:correct', 'there:wrong']);
+    assert.equal(finished.map((p) => p.text).join(''), 'Hello there!');
+    // Languages written without spaces still grade word by word
+    assert.ok(graded(gradeSpokenWords('你好吗', '你好吗', 'zh-CN', true)).every((w) => w.endsWith(':correct')));
+  });
+  test('Speak stops as soon as the last word of the sentence is heard', () => {
+    assert.equal(saidWholeSentence('Tôi muốn uống cà phê.', 'tôi muốn', 'vi-VN'), false);
+    assert.equal(saidWholeSentence('Tôi muốn uống cà phê.', 'tôi muốn uống cà phê', 'vi-VN'), true);
+    assert.equal(saidWholeSentence('Tôi muốn uống cà phê.', 'toi muon uong ca phe', 'vi-VN'), true);
+    assert.equal(saidWholeSentence('good morning friend', 'good banana friend', 'en-US'), true);
+    assert.equal(saidWholeSentence('good morning friend', 'good morning', 'en-US'), false);
+    assert.equal(saidWholeSentence('cat', 'car', 'en-US'), true);
   });
 });
 
