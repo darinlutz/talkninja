@@ -56,6 +56,22 @@ export const RETENTION_STEPS: Step[] = [
       ).rowCount ?? 0,
   },
   {
+    // The AI Gateway's tables are created on first use, so a site that never used it has none yet. Attempts go with
+    // their request (ON DELETE CASCADE).
+    name: 'aiRequestLogs',
+    run: async (c, now, d) =>
+      (await c.query(`SELECT to_regclass('"AIRequestLogs"') AS t`)).rows[0]?.t
+        ? ((await c.query('DELETE FROM "AIRequestLogs" WHERE created_at < $1', [at(now, d.aiRequestLogs)])).rowCount ?? 0)
+        : 0,
+  },
+  {
+    name: 'aiConfigAudit',
+    run: async (c, now, d) =>
+      (await c.query(`SELECT to_regclass('"AIConfigurationAuditLog"') AS t`)).rows[0]?.t
+        ? ((await c.query('DELETE FROM "AIConfigurationAuditLog" WHERE created_at < $1', [at(now, d.aiConfigAudit)])).rowCount ?? 0)
+        : 0,
+  },
+  {
     name: 'cancellationContact',
     run: async (c, now, d) =>
       (

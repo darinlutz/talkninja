@@ -48,7 +48,7 @@ export async function alignTranslation(
   }
 
   const chain = ALIGN_PROMPT.pipe(
-    await structuredModel('wordAlignment', z.object({ alignment: AlignmentPairsSchema }), 0)
+    await structuredModel('wordAlignment', z.object({ alignment: AlignmentPairsSchema }), 0, { languages: [sourceLanguage, targetLanguage] })
   );
 
   const response = await chain.invoke({ sentence, sourceLanguage, translation, targetLanguage });

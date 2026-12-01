@@ -68,7 +68,7 @@ function translateLevelWords(
 
   // Cached for every user, so the model is whichever the first caller's
   // category uses
-  const translations = structuredModel('levelWordTranslation', TranslationsSchema, 0)
+  const translations = structuredModel('levelWordTranslation', TranslationsSchema, 0, { languages: [learnLanguage, userLanguage] })
     .then((model) =>
       TRANSLATION_PROMPT.pipe(model).invoke({ learnLanguage, userLanguage, instructions, words: words.join('\n') })
     )
@@ -127,7 +127,7 @@ function rateRelevance(level: number, words: string[], focus: string): Promise<M
   const cached = relevanceCache.get(key);
   if (cached) return cached;
 
-  const ratings = structuredModel('wordRelevance', RelevanceSchema, 0)
+  const ratings = structuredModel('wordRelevance', RelevanceSchema, 0, { languages: ['English'] })
     .then((model) => RELEVANCE_PROMPT.pipe(model).invoke({ focus, words: words.join('\n') }))
     .then((response) => new Map(response.words.map((w) => [w.english.trim().toLowerCase(), w.relevance])));
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AI_STOPPED_MESSAGE, AiServicesStoppedError } from './aiKillSwitch';
+import { isAiGatewayError } from './aiGateway/errors';
 
 // Error responses for API routes that call OpenAI. Server-only.
 
@@ -29,6 +30,12 @@ export function isAiOutOfCredits(error: unknown): boolean {
 export function aiErrorResponse(error: unknown, fallback: string) {
   if (error instanceof AiServicesStoppedError) {
     return NextResponse.json({ error: AI_STOPPED_MESSAGE }, { status: 503 });
+  }
+  // The AI Gateway couldn't answer (Local Only with the local server down, the cloud budget used up, every attempt
+  // failed): a plain message that never names a provider (src/lib/aiGateway/errors.ts)
+  if (isAiGatewayError(error)) {
+    if (error.detail === 'quota' || isAiOutOfCredits(error.cause)) return NextResponse.json({ error: AI_OUT_OF_CREDITS_MESSAGE }, { status: 503 });
+    return NextResponse.json({ error: error.userMessage }, { status: error.code === 'canceled' ? 499 : 503 });
   }
   if (isAiOutOfCredits(error)) {
     return NextResponse.json({ error: AI_OUT_OF_CREDITS_MESSAGE }, { status: 503 });

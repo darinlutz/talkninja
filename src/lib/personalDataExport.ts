@@ -19,6 +19,12 @@ export const NOT_EXPORTED: Record<string, string> = {
   SiteSettings: 'Site settings an Admin saved (updated_by); not information about you.',
   VoiceSettings: 'Voice settings an Admin saved (updated_by); not information about you.',
   DeletionLedger: 'Only exists once an account is deleted.',
+  AIConfiguration: 'AI Management settings an Admin saved (updated_by); not information about you.',
+  AIModels: 'The local AI model list an Admin maintains (updated_by); not information about you.',
+  AIModelPricing: 'AI price list an Admin maintains (updated_by); not information about you.',
+  AIFeatureConfiguration: 'AI feature settings an Admin saved (updated_by); not information about you.',
+  AIBudgetConfiguration: 'The AI budget an Admin set (updated_by); not information about you.',
+  AIConfigurationAuditLog: 'Changes Admins made to AI settings (Admins only); available on request.',
 };
 
 export const EXPORTED_TABLES = [
@@ -28,6 +34,7 @@ export const EXPORTED_TABLES = [
   'CustomAgentInstructions',
   'CancellationReason',
   'AiUsage',
+  'AIRequestLogs',
   'PolicyAcceptances',
   'CookieConsents',
   'RateLimitOverrides',
@@ -91,6 +98,13 @@ export async function buildPersonalDataExport(client: Queryable, userId: number,
          cached_input_tokens, output_tokens, model_calls, ip_address FROM "AiUsage" WHERE user_id = $1
        ORDER BY created_at, id`
     ),
+    // The AI Gateway's tables exist once it has run (src/lib/aiGateway/schema.ts); never any prompt or answer
+    aiRequests: (await client.query(`SELECT to_regclass('"AIRequestLogs"') AS t`)).rows[0]?.t
+      ? await q(
+          `SELECT created_at, request_id, feature, languages, status, location, provider, actual_model, attempts, fallback,
+             input_tokens, output_tokens, latency_ms, cost_usd FROM "AIRequestLogs" WHERE user_id = $1 ORDER BY created_at`
+        )
+      : [],
     policyAcceptances: await q(
       'SELECT policy, version, source, accepted_at FROM "PolicyAcceptances" WHERE user_id = $1 ORDER BY accepted_at, policy'
     ),

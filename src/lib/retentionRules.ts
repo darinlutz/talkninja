@@ -47,6 +47,23 @@ export const RETENTION_RULES = {
     env: 'RETENTION_AI_USAGE_DAYS',
     description: 'AI usage records (feature, model, tokens), deleted after this many days',
   },
+  // The AI Gateway's per-request records (src/lib/aiGateway): which model and where, timing, tokens and cost, never
+  // content. "AIUsageDaily" keeps the totals without a user after these go.
+  aiRequestLogs: {
+    action: 'delete',
+    days: 90,
+    minDays: 7,
+    env: 'RETENTION_AI_REQUEST_LOGS_DAYS',
+    description: 'AI request records (model, where it ran, timing, tokens, cost), deleted after this many days',
+  },
+  // AI Management's audit trail of configuration changes (who changed what)
+  aiConfigAudit: {
+    action: 'delete',
+    days: 1095,
+    minDays: 365,
+    env: 'RETENTION_AI_CONFIG_AUDIT_DAYS',
+    description: 'AI configuration change records (Admins only), deleted after this many days',
+  },
   // The reason is kept for product statistics; who cancelled, and their free-text notes, are removed
   cancellationContact: {
     action: 'anonymize',

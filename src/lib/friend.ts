@@ -70,7 +70,7 @@ async function chatNode(state: FriendStateType): Promise<Partial<FriendStateType
     message.role === 'user' ? new HumanMessage(message.content) : new AIMessage(message.content)
   );
 
-  const chain = promptTemplate.pipe(await chatModel('friendChat', 0.7));
+  const chain = promptTemplate.pipe(await chatModel('friendChat', 0.7, { languages: [state.language] }));
 
   const response = await chain.invoke({
     vocabulary: vocabularyText,

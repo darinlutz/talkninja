@@ -324,7 +324,7 @@ export async function aiRateLimit(request: Request | null, feature: RateLimitedF
   const ip = request ? clientIp(request) : null;
   // Even an unlogged call runs with the caller's AI model category, so it uses their models
   const category = aiModelCategoryOf(user);
-  const untracked = <T>(work: () => Promise<T>) => withAiUsage(null, category, work);
+  const untracked = <T>(work: () => Promise<T>) => withAiUsage(null, category, work, user?.id ?? null);
   const refuse = (error: string, status: number) => ({ response: NextResponse.json({ error }, { status }), refund: noRefund, track: untracked });
 
   // No AI without an account, whatever the route checked
@@ -373,7 +373,7 @@ export async function aiRateLimit(request: Request | null, feature: RateLimitedF
           console.error('Failed to refund an AI call:', error);
         }
       },
-      track: (work) => withAiUsage(id, category, work),
+      track: (work) => withAiUsage(id, category, work, user.id),
     };
   }
 

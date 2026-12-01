@@ -54,3 +54,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# TalkNinja local AI gateway settings on the Mac (docs/ai-gateway.md); the example is committed
+local-ai/.env
+!local-ai/.env.example

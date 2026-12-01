@@ -41,7 +41,17 @@ function importsOf(file) {
 }
 
 // Modules that make paid calls themselves
-const PAID = new Set(['src/lib/aiModels.ts', 'src/lib/imageSearch.ts', 'src/lib/speech.ts', 'src/lib/elevenLabs.ts', 'src/lib/scribe.ts'].map((f) => path.join(ROOT, f)));
+const PAID = new Set(
+  [
+    'src/lib/aiModels.ts',
+    'src/lib/aiGateway/providers/cloud.ts',
+    'src/lib/aiGateway/providers/local.ts',
+    'src/lib/imageSearch.ts',
+    'src/lib/speech.ts',
+    'src/lib/elevenLabs.ts',
+    'src/lib/scribe.ts',
+  ].map((f) => path.join(ROOT, f))
+);
 const callsPaidApiDirectly = (file) => /api\.openai\.com|api\.tavily\.com|api\.anthropic\.com|api\.elevenlabs\.io/.test(TEXT.get(file));
 
 function reachesPaid(file, seen = new Set()) {
@@ -105,15 +115,20 @@ describe('AI routes (source guards)', () => {
     assert.match(text, /MAX_SAMPLE_LENGTH = \d+/, 'caps the sample text');
   });
 
-  test('admin routes make no AI calls', () => {
+  test('admin routes make no AI calls, except AI Management’s Test Inference, after the Admin check', () => {
     for (const file of ROUTES.filter((f) => rel(f).startsWith('src/app/api/admin/'))) {
-      assert.doesNotMatch(TEXT.get(file), /chatModel\(|structuredModel\(|searchSentenceImage\(|api\.openai\.com/, rel(file));
+      assert.doesNotMatch(TEXT.get(file), /chatModel\(|structuredModel\(|searchSentenceImage\(|runGateway\(|api\.openai\.com/, rel(file));
     }
+    const reaching = ROUTES.filter((f) => rel(f).startsWith('src/app/api/admin/') && /\btestInference\(/.test(TEXT.get(f))).map(rel);
+    assert.deepEqual(reaching, ['src/app/api/admin/ai-gateway/test/route.ts']);
+    const text = TEXT.get(path.join(ROOT, reaching[0]));
+    assert.ok(text.indexOf('await checkAdminAccess()') < text.indexOf('testInference('), 'checks the Admin role first');
+    assert.match(text, /MAX_PROMPT = \d+/, 'caps the test prompt');
   });
 
-  test('only aiModels.ts builds chat models, and only known files call paid APIs directly', () => {
+  test('only the AI Gateway’s cloud provider builds chat models, and only known files call paid APIs directly', () => {
     for (const [file, text] of TEXT) {
-      if (rel(file) !== 'src/lib/aiModels.ts') {
+      if (rel(file) !== 'src/lib/aiGateway/providers/cloud.ts') {
         assert.doesNotMatch(text, /new Chat(OpenAI|Anthropic)\(/, `${rel(file)} must use chatModel/structuredModel`);
       }
       if (callsPaidApiDirectly(file)) {

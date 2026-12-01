@@ -334,7 +334,7 @@ describe('privacy routes and schema (source guards)', () => {
   });
 
   test('every table that belongs to a user is exported (or excluded with a reason) and deletes with the account', () => {
-    const schema = read('src/lib/users.ts') + read('src/lib/privacyDb.ts');
+    const schema = read('src/lib/users.ts') + read('src/lib/privacyDb.ts') + read('src/lib/aiGateway/schema.ts');
     const tables = [...schema.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)" \(([\s\S]*?)\n\s*\)`/g)];
     const referencing = tables.filter(([, , body]) => body.includes('REFERENCES "Users"'));
     assert.ok(referencing.length >= 8);

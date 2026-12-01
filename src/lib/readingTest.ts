@@ -106,7 +106,7 @@ export async function generateReadingTest(
     throw new Error('OPENAI_API_KEY is not configured');
   }
 
-  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('readingTest', ReadingTestSchema, 1));
+  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('readingTest', ReadingTestSchema, 1, { languages: [learnLanguage, userLanguage] }));
 
   const response = await chain.invoke({
     learnLanguage,
@@ -168,7 +168,7 @@ export async function generateTestSentence(
     throw new Error('OPENAI_API_KEY is not configured');
   }
 
-  const chain = SENTENCE_PROMPT.pipe(await structuredModel('testSentence', SentenceSchema, 1));
+  const chain = SENTENCE_PROMPT.pipe(await structuredModel('testSentence', SentenceSchema, 1, { languages: [learnLanguage, userLanguage] }));
 
   const response = await chain.invoke({
     learnLanguage,
