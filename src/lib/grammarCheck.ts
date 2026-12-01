@@ -44,7 +44,7 @@ export async function checkGrammar(text: string, language: Language): Promise<Gr
     throw new Error('OPENAI_API_KEY is not configured');
   }
 
-  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('grammarCheck', GrammarCheckSchema, 0));
+  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('grammarCheck', GrammarCheckSchema, 0, { languages: [language] }));
 
   const response = await chain.invoke({ text, language });
 

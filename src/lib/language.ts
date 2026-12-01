@@ -268,7 +268,7 @@ async function generateSentenceNode(
   const recentSentences =
     state.usedSentences.length > 0 ? state.usedSentences.join('\n') : 'None yet.';
 
-  const chain = promptTemplate.pipe(await structuredModel('practiceSentence', SentenceSchema, 1));
+  const chain = promptTemplate.pipe(await structuredModel('practiceSentence', SentenceSchema, 1, { languages: ['Vietnamese', 'English'] }));
 
   const response = await chain.invoke({
     vocabulary: vocabularyText,

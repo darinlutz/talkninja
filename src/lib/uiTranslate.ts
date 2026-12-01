@@ -48,7 +48,7 @@ export async function translateUiStrings(texts: string[], toLanguage: Language):
       throw new Error('OPENAI_API_KEY is not configured');
     }
 
-    const chain = PROMPT_TEMPLATE.pipe(await structuredModel('uiTranslate', UiTranslationsSchema, 0));
+    const chain = PROMPT_TEMPLATE.pipe(await structuredModel('uiTranslate', UiTranslationsSchema, 0, { languages: [toLanguage] }));
     const response = await chain.invoke({
       toLanguage,
       strings: JSON.stringify(missing.map((text, id) => ({ id, text }))),

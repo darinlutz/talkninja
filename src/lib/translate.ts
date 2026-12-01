@@ -29,7 +29,7 @@ export async function translateText(
     throw new Error('OPENAI_API_KEY is not configured');
   }
 
-  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('translate', TranslationSchema, 0));
+  const chain = PROMPT_TEMPLATE.pipe(await structuredModel('translate', TranslationSchema, 0, { languages: [fromLanguage, toLanguage] }));
 
   const response = await chain.invoke({ text, fromLanguage, toLanguage });
   return response.translation;
