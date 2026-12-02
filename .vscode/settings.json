@@ -1,4 +1,5 @@
 {
     "ShortcutMenuBar.commentLine": true,
-    "python.defaultInterpreterPath": "C:/Users/darin/AppData/Local/Programs/Python/Python312/python.exe"
+    "python.defaultInterpreterPath": "C:/Users/darin/AppData/Local/Programs/Python/Python312/python.exe",
+    "python.terminal.useEnvFile": true
 }
