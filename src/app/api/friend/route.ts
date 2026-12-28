@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { aiErrorResponse } from '@/lib/aiErrors';
 import { chatWithFriend, ChatMessage, DEFAULT_FRIEND_DIFFICULTY } from '@/lib/friend';
+import { isFriendScenario } from '@/lib/friendScenarios';
 import { Difficulty } from '@/lib/language';
 import { Language } from '@/lib/translate';
 import { LANGUAGES } from '@/lib/languages';
@@ -13,6 +14,7 @@ interface FriendRequest {
   history: ChatMessage[];
   difficulty?: Difficulty;
   language?: Language;
+  scenario?: unknown;
 }
 
 const VALID_LANGUAGES: readonly Language[] = LANGUAGES;
@@ -52,6 +54,9 @@ export async function POST(request: Request) {
       ? (body.language as Language)
       : 'Vietnamese';
 
+    // The kind of chat picked with the radio buttons
+    const scenario = isFriendScenario(body.scenario) ? body.scenario : null;
+
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
       console.error('OPENAI_API_KEY is not configured');
@@ -64,7 +69,7 @@ export async function POST(request: Request) {
     limit = await aiRateLimit(request, 'friendChat', access.user);
     if (limit.response) return limit.response;
 
-    const reply = await limit.track(() => chatWithFriend(history, difficulty, language));
+    const reply = await limit.track(() => chatWithFriend(history, difficulty, language, scenario));
 
     return NextResponse.json({ success: true, reply }, { status: 200 });
   } catch (error) {

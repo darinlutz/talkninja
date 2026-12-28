@@ -50,6 +50,7 @@ const PAID = new Set(
     'src/lib/speech.ts',
     'src/lib/elevenLabs.ts',
     'src/lib/scribe.ts',
+    'src/lib/friendAgent.ts',
   ].map((f) => path.join(ROOT, f))
 );
 const callsPaidApiDirectly = (file) => /api\.openai\.com|api\.tavily\.com|api\.anthropic\.com|api\.elevenlabs\.io/.test(TEXT.get(file));
@@ -78,7 +79,7 @@ const AI_ROUTES = ROUTES.filter((f) => !rel(f).startsWith('src/app/api/admin/') 
 describe('AI routes (source guards)', () => {
   test('the AI routes are found', () => {
     // A sanity check on the import walk: these must be among them
-    for (const route of ['translate', 'friend', 'speak', 'speech-recognition', 'language/image', 'ui-translate']) {
+    for (const route of ['translate', 'friend', 'friend/voice', 'speak', 'speech-recognition', 'language/image', 'ui-translate']) {
       assert.ok(AI_ROUTES.some((f) => rel(f) === `src/app/api/${route}/route.ts`), `${route} should be an AI route`);
     }
   });
@@ -132,7 +133,7 @@ describe('AI routes (source guards)', () => {
         assert.doesNotMatch(text, /new Chat(OpenAI|Anthropic)\(/, `${rel(file)} must use chatModel/structuredModel`);
       }
       if (callsPaidApiDirectly(file)) {
-        assert.ok(['src/lib/speech.ts', 'src/lib/elevenLabs.ts', 'src/lib/scribe.ts', 'src/lib/imageSearch.ts'].includes(rel(file)), `${rel(file)} calls a paid API`);
+        assert.ok(['src/lib/speech.ts', 'src/lib/elevenLabs.ts', 'src/lib/scribe.ts', 'src/lib/friendAgent.ts', 'src/lib/imageSearch.ts'].includes(rel(file)), `${rel(file)} calls a paid API`);
       }
     }
   });
@@ -156,6 +157,10 @@ describe('emergency stop and gate (source guards)', () => {
     const scribe = read('src/lib/scribe.ts');
     assert.ok(scribe.indexOf('await assertAiServicesOn()') >= 0, 'Scribe checks the emergency stop');
     assert.ok(scribe.indexOf('await assertAiServicesOn()') < scribe.indexOf('await fetch('), 'Scribe checks before asking for a token');
+    const agent = read('src/lib/friendAgent.ts');
+    assert.ok(agent.indexOf('await assertAiServicesOn()') >= 0, 'voice conversations check the emergency stop');
+    assert.ok(agent.indexOf('await assertAiServicesOn()') < agent.indexOf('await fetch('), 'voice conversations check before calling');
+    assert.equal(agent.split('fetch(').length - 1, 1, 'every ElevenLabs agents request goes through call()');
   });
 
   test('a Scribe token buys one short session, and the key stays on the server', () => {

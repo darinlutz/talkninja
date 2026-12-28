@@ -185,7 +185,7 @@ describe('legal documents', () => {
     assert.equal(MINIMUM_AGE, 18);
   });
 
-  test('ElevenLabs is disclosed because it is used; the microphone is used only by Speak practice, as disclosed; DeepSeek is not used', () => {
+  test('ElevenLabs is disclosed because it is used; the microphone is used only by Speak practice and voice conversations, as disclosed; DeepSeek is not used', () => {
     // src/lib/elevenLabs.ts sends text to speak to ElevenLabs, so the Privacy Policy must name it
     assert.ok(FILES.some(({ text }) => text.includes('api.elevenlabs.io')));
     assert.ok(SERVICE_PROVIDERS.some((p) => p.name === 'ElevenLabs'));
@@ -201,7 +201,16 @@ describe('legal documents', () => {
     assert.ok(docText(privacyPolicy).includes('sends what you say directly to ElevenLabs'));
     assert.ok(SERVICE_PROVIDERS.find((p) => p.name === 'ElevenLabs').data.includes('your voice'));
     assert.ok(fs.readFileSync(path.join(ROOT, 'next.config.js'), 'utf8').includes('microphone=(self)'));
+    // Voice conversations (Friend tab) go from the browser straight to ElevenLabs through its SDK
+    assert.ok(docText(privacyPolicy).includes('Voice conversations'));
+    assert.ok(docText(privacyPolicy).includes('Start Talking on the Friend tab'));
+    const VOICE_CHAT = 'src/components/FriendVoiceChat.tsx';
+    const usesSdk = FILES.filter(({ text }) => text.includes('@elevenlabs/client')).map(({ file }) => file);
+    assert.deepEqual(usesSdk, [VOICE_CHAT], 'only the disclosed component may open an ElevenLabs conversation');
+    const voiceChat = FILES.find(({ file }) => file === VOICE_CHAT).text;
+    assert.deepEqual([...voiceChat.matchAll(/fetch\(\s*([^,)]+)/g)].map((m) => m[1].trim()), ["'/api/friend/voice'"], 'sends us nothing that was said');
     for (const { file, text } of FILES) {
+      if (/openMicrophone\(/.test(text)) assert.ok([...MIC_FILES, VOICE_CHAT].includes(file), `${file} opens the microphone`);
       if (MIC_FILES.includes(file)) {
         // Never recorded, and never uploaded to us: the only request is for the session URL, and the audio goes only
         // over the WebSocket to the URL that request returned

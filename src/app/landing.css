@@ -299,6 +299,18 @@
 .landing .practice-error { padding: .9rem 1rem; border-radius: .75rem; border: 1px solid oklch(0.65 0.2 25 / 50%); background: oklch(0.35 0.12 25 / 35%); color: oklch(0.9 0.06 25); font-size: .9rem; }
 .landing .practice-success { padding: .9rem 1rem; border-radius: .75rem; border: 1px solid oklch(0.7 0.17 150 / 50%); background: oklch(0.35 0.1 150 / 35%); color: oklch(0.92 0.08 150); font-size: .9rem; }
 .landing .practice-chat { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .75rem; max-height: 24rem; overflow-y: auto; padding: 1rem; border-radius: .75rem; border: 1px solid oklch(1 0 0 / 14%); background: oklch(0.13 0.035 262); }
+.landing .friend-scenarios { display: flex; flex-wrap: wrap; gap: .6rem; }
+.landing .friend-scenario { display: inline-flex; align-items: center; gap: .55rem; padding: .6rem 1rem; border-radius: .75rem; border: 1px solid oklch(1 0 0 / 16%); background: oklch(1 0 0 / 5%); color: var(--ink-inverse); cursor: pointer; }
+.landing .friend-scenario input { accent-color: var(--primary); }
+.landing .friend-scenario:focus-within { box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 45%, transparent); }
+.landing .friend-scenario-selected { border-color: color-mix(in oklab, var(--primary) 80%, white); background: color-mix(in oklab, var(--primary) 26%, transparent); }
+.landing .friend-scenarios:disabled .friend-scenario { opacity: .55; cursor: not-allowed; }
+.landing .friend-voice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; padding: .9rem 1rem; border-radius: .75rem; border: 1px solid color-mix(in oklab, var(--primary) 70%, white); background: color-mix(in oklab, var(--primary) 14%, transparent); }
+.landing .friend-voice-status { display: inline-flex; align-items: center; gap: .6rem; font-weight: 600; color: var(--ink-inverse); }
+.landing .friend-voice-dot { width: .7rem; height: .7rem; border-radius: 50%; background: oklch(0.62 0.03 250); }
+.landing .friend-voice-dot-on { background: oklch(0.75 0.17 150); animation: friend-voice-pulse 1.6s ease-in-out infinite; }
+@keyframes friend-voice-pulse { 50% { box-shadow: 0 0 0 .4rem oklch(0.75 0.17 150 / 25%); } }
+@media (prefers-reduced-motion: reduce) { .landing .friend-voice-dot-on { animation: none; } }
 .landing .chat-bubble { max-width: 80%; padding: .6rem 1rem; white-space: pre-wrap; line-height: 1.55; }
 .landing .chat-bubble-friend { background: oklch(1 0 0 / 8%); color: var(--ink-inverse); border-radius: 0 .9rem .9rem .9rem; }
 .landing .chat-bubble-me { background: var(--primary); color: white; border-radius: .9rem 0 .9rem .9rem; }

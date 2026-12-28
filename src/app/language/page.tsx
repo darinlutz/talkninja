@@ -9,10 +9,12 @@ import ReadingTest from '@/components/ReadingTest';
 import Training from '@/components/Training';
 import WritingTest from '@/components/WritingTest';
 import ColoredTextArea from '@/components/ColoredTextArea';
+import FriendVoiceChat from '@/components/FriendVoiceChat';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import type { Language } from '@/lib/translate';
 import type { GrammarToken } from '@/lib/grammarCheck';
 import type { WordCategory } from '@/lib/language';
+import { DEFAULT_FRIEND_SCENARIO, FRIEND_SCENARIO_LABELS, FRIEND_SCENARIOS, type FriendScenario } from '@/lib/friendScenarios';
 import { DEFAULT_LEARN_LANGUAGE, DEFAULT_USER_LANGUAGE, isLanguage, LANGUAGE_CODES } from '@/lib/languages';
 import { nextStepTab, startingProgress, type RecordedActivity } from '@/lib/languageLevels';
 import {
@@ -213,6 +215,10 @@ function Language() {
   const [friendMessage, setFriendMessage] = useState('');
   // DEFAULT_FRIEND_DIFFICULTY in friend.ts
   const [friendDifficulty, setFriendDifficulty] = useState(3);
+  // The kind of chat, picked with the radio buttons
+  const [friendScenario, setFriendScenario] = useState<FriendScenario>(DEFAULT_FRIEND_SCENARIO);
+  // A voice conversation is connecting or going on
+  const [friendVoiceActive, setFriendVoiceActive] = useState(false);
   const [friendInputTranslation, setFriendInputTranslation] = useState('');
   // The voice whose audio is loading, and the friend's voice: the last speak button pressed, also used to read
   // new messages aloud
@@ -723,6 +729,9 @@ function Language() {
 
   const handleToggleFriendReplyTranslation = () => {
     setShowFriendReplyTranslation((prev) => !prev);
+    // Replies in a voice conversation aren't translated until asked for
+    const lastReply = [...friendMessages].reverse().find((msg) => msg.role === 'assistant');
+    if (!showFriendReplyTranslation && !friendReplyTranslation && lastReply) translateFriendReply(lastReply.content);
   };
 
   // Replays the friend's last message in the chosen voice, which becomes the friend's voice from then on
@@ -732,6 +741,47 @@ function Language() {
     if (lastAssistantMessage) {
       playFriendSpeech(lastAssistantMessage.content, voice);
     }
+  };
+
+  // Another kind of chat is a new conversation
+  const handleFriendScenario = (scenario: FriendScenario) => {
+    setFriendScenario(scenario);
+    // She's a woman; the speaker buttons can still change the voice
+    if (scenario === 'cuteGirls') setFriendVoice(FEMALE_VOICE);
+    clearFriendChat();
+  };
+
+  const clearFriendChat = () => {
+    setFriendMessages([]);
+    setFriendCorrections({});
+    setFriendStarted(false);
+    setFriendStatus('idle');
+    setFriendMessage('');
+    setFriendInput('');
+    setFriendInputTranslation('');
+    setFriendReplyTranslation('');
+  };
+
+  const handleFriendVoiceMessage = (role: 'user' | 'assistant', content: string) => {
+    setFriendMessages((prev) => [...prev, { role, content }]);
+    // The conversation can be carried on by typing once it ends
+    setFriendStarted(true);
+    // Only translated while the learner is looking, since a spoken conversation has many replies
+    if (role === 'assistant') {
+      setFriendReplyTranslation('');
+      if (showFriendReplyTranslation) translateFriendReply(content);
+    }
+  };
+
+  // An interrupted reply is shortened to what was heard
+  const handleFriendVoiceCorrection = (original: string, said: string) => {
+    setFriendMessages((prev) => {
+      const index = prev.findLastIndex((msg) => msg.role === 'assistant' && msg.content === original);
+      if (index < 0) return prev;
+      return said
+        ? prev.map((msg, i) => (i === index ? { ...msg, content: said } : msg))
+        : prev.filter((_, i) => i !== index);
+    });
   };
 
   const handleFriendStart = async () => {
@@ -745,7 +795,7 @@ function Language() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ history: [], difficulty: friendDifficulty, language: learnLanguage }),
+        body: JSON.stringify({ history: [], difficulty: friendDifficulty, language: learnLanguage, scenario: friendScenario }),
       });
       // A 429 for the AI limit opens the rate limit dialog
       void reportRateLimit(response);
@@ -820,6 +870,7 @@ function Language() {
           history: updatedMessages,
           difficulty: friendDifficulty,
           language: learnLanguage,
+          scenario: friendScenario,
         }),
       });
       // A 429 for the AI limit opens the rate limit dialog
@@ -904,7 +955,7 @@ function Language() {
           : shownTab === 'friend'
             ? {
                 title: 'Friend',
-                intro: `Chat with a ${learnLanguage}-speaking friend who asks you questions using words from your vocabulary notes. Reply in ${learnLanguage} in the text box below.`,
+                intro: `Pick a kind of chat, press Start Talking and have a real conversation in ${learnLanguage}. Interrupt whenever you like, or type instead.`,
               }
             : null;
 
@@ -1368,6 +1419,26 @@ function Language() {
               <div>
 
                 <div className="space-y-4">
+                  {/* Kind of chat */}
+                  <fieldset className="friend-scenarios" disabled={friendVoiceActive || friendStatus === 'loading'}>
+                    <legend className="practice-label mb-2">Kind of chat</legend>
+                    {FRIEND_SCENARIOS.map((scenario) => (
+                      <label
+                        key={scenario}
+                        className={`friend-scenario ${friendScenario === scenario ? 'friend-scenario-selected' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="friendScenario"
+                          value={scenario}
+                          checked={friendScenario === scenario}
+                          onChange={() => handleFriendScenario(scenario)}
+                        />
+                        <span>{FRIEND_SCENARIO_LABELS[scenario]}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+
                   {/* Difficulty Selector */}
                   <div className="flex items-center gap-4 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1378,6 +1449,7 @@ function Language() {
                         id="friendDifficulty"
                         value={String(friendDifficulty)}
                         onChange={(e) => setFriendDifficulty(Number(e.target.value))}
+                        disabled={friendVoiceActive}
                         className="practice-select"
                       >
                         {DIFFICULTY_LEVELS.map((level) => (
@@ -1389,6 +1461,19 @@ function Language() {
                     </div>
                   </div>
 
+                  {/* Talk out loud */}
+                  <FriendVoiceChat
+                    language={learnLanguage}
+                    gender={friendVoice}
+                    scenario={friendScenario}
+                    difficulty={friendDifficulty}
+                    disabled={friendStatus === 'loading' || friendSpeaking !== null}
+                    onActiveChange={setFriendVoiceActive}
+                    onStart={clearFriendChat}
+                    onMessage={handleFriendVoiceMessage}
+                    onCorrection={handleFriendVoiceCorrection}
+                  />
+
                   {/* Chat History */}
                   <div className="flex flex-col sm:flex-row gap-3">
                     {/* The conversation is practice content, so it isn't
@@ -1398,7 +1483,7 @@ function Language() {
                       className="practice-chat"
                     >
                       {friendMessages.length === 0 ? (
-                        <p className="practice-hint">Press Start Chat to begin.</p>
+                        <p className="practice-hint">{friendVoiceActive ? 'What you both say will appear here.' : 'Press Start Talking to speak, or Start Typed Chat to type.'}</p>
                       ) : (
                         friendMessages.map((msg, i) => (
                           <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
@@ -1437,7 +1522,7 @@ function Language() {
                       <button
                         type="button"
                         onClick={() => handleFriendSpeak(MALE_VOICE)}
-                        disabled={!friendMessages.some((msg) => msg.role === 'assistant') || friendSpeaking !== null}
+                        disabled={friendVoiceActive || friendSpeaking !== null}
                         aria-label="Speak"
                         title="Speak"
                         aria-pressed={friendVoice === MALE_VOICE}
@@ -1452,7 +1537,7 @@ function Language() {
                       <button
                         type="button"
                         onClick={() => handleFriendSpeak(FEMALE_VOICE)}
-                        disabled={!friendMessages.some((msg) => msg.role === 'assistant') || friendSpeaking !== null}
+                        disabled={friendVoiceActive || friendSpeaking !== null}
                         aria-label="Speak (female voice)"
                         title="Speak (female voice)"
                         aria-pressed={friendVoice === FEMALE_VOICE}
@@ -1513,12 +1598,12 @@ function Language() {
                     </div>
                   )}
 
-                  {!friendStarted ? (
+                  {friendVoiceActive ? null : !friendStarted ? (
                     <button
                       type="button"
                       onClick={handleFriendStart}
                       disabled={friendStatus === 'loading'}
-                      className="practice-btn practice-btn-wide"
+                      className="practice-btn-outline practice-btn-wide"
                     >
                       {friendStatus === 'loading' ? (
                         <span className="flex items-center justify-center gap-2">
@@ -1526,7 +1611,7 @@ function Language() {
                           Starting...
                         </span>
                       ) : (
-                        'Start Chat'
+                        'Start Typed Chat'
                       )}
                     </button>
                   ) : (

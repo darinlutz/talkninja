@@ -21,6 +21,7 @@ emails keep going to the owner's Yahoo inbox.
 | Typed text: test answers, Friend chat, Translator input, words to speak | **Not stored** (browser memory; sent per request) | Instruction | Contract | OpenAI / Anthropic; LangSmith (tracing) | Providers' terms | n/a |
 | Spoken audio | **Not stored** (generated, streamed to browser) | Text-to-speech | Contract | OpenAI | Providers' terms | n/a |
 | Microphone audio, transcripts, speaking scores (Reading & Speaking tab, Speak button) | **Not received or stored** (the browser streams the mic straight to ElevenLabs Scribe over a WebSocket opened with a single-use token from `/api/speech-recognition`, or uses its own Web Speech API for Latin / without a key / during the AI stop; transcript and score stay in browser memory; `Permissions-Policy: microphone=(self)`; only `src/components/SpeakPractice.tsx` and `src/lib/scribeRecognizer.ts` use it). `"AiUsage"` records that an attempt used Scribe, not what was said | Speaking practice | Consent (the browser's microphone prompt) | ElevenLabs (Scribe), or the browser's own speech service (e.g. Google in Chrome, Apple in Safari, Microsoft in Edge) | ElevenLabs's terms (zero retention with `ELEVENLABS_SCRIBE_ZERO_RETENTION=true` on plans that allow it); browser vendor's terms | n/a |
+| Voice conversations (Friend tab, Start Talking): microphone audio and transcript | **Not received or stored** (the browser talks to an ElevenLabs agent over WebRTC with a single-use token from `/api/friend/voice`; the text stays in browser memory). `"AiUsage"` records that one was started | AI Friend | Contract | ElevenLabs, and through it OpenAI / Anthropic | ElevenLabs: recording off, retention 0 days (`src/lib/friendVoiceConfig.ts`) | n/a |
 | UI translation cache | Browser localStorage | Show site in user's language | Contract | OpenAI (UI strings only) | Until cleared | User's browser |
 | Vocabulary sheet ID | `vocab_sheet` cookie | Training from user's sheet | Contract | Google (Sheets API) | 1 year | Disconnect / cookie expiry |
 | Sessions (hashed token, expiry) | `"Sessions"` | Security | Contract | — | 7 days after expiry | Retention job; cascade |
@@ -100,6 +101,13 @@ and the language straight to ElevenLabs's realtime WebSocket; our server only cr
 practiced is not sent. `SERVICE_PROVIDERS`, Privacy Policy sections 1 ("Speaking practice"), 3, 5 and 7, and its version
 (2026-11-18) were updated together. **Confirm** with ElevenLabs whether Scribe audio is kept or used for training on
 our plan; zero retention (`ELEVENLABS_SCRIBE_ZERO_RETENTION=true`) needs a plan that allows it.
+
+**ElevenLabs voice conversations:** added 2026-12-28 for the Friend tab (`src/lib/friendAgent.ts`). The agents' chat
+model, its backups and the post-call analysis model are set to OpenAI and Anthropic, because ElevenLabs' defaults are
+Google's, which the Privacy Policy doesn't name. The agent is told the scene, the difficulty and up to 40 words from the
+learner's sheet, never a name, email or account ID. `SERVICE_PROVIDERS`, Privacy Policy sections 1 ("Voice
+conversations"), 3 and 7, and its version (2026-12-28) were updated together. **Confirm** in the ElevenLabs dashboard that
+finished conversations disappear from the agent's history, and whether audio may be used for training on our plan.
 
 **DeepSeek:** removed from `AI_MODELS` (processing in China, no adequacy decision, no safeguard). Stored choices of a
 DeepSeek model are deleted by the schema step and fall back to defaults.
