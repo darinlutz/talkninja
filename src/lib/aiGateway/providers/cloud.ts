@@ -12,7 +12,7 @@ import { ChatOpenAI } from '@langchain/openai';
 import { aiModelProvider, isClaudeModel } from '../../aiModelList';
 import type { AiProvider, ProviderCall, ProviderResult, StreamChunk, TokenUsage } from '../types';
 
-const isReasoningModel = (model: string) => model.startsWith('gpt-5');
+const isReasoningModel = (model: string) => /^gpt-[5-9]/.test(model);
 
 export function makeCloudChatModel(model: string, temperature: number, options: { maxOutputTokens?: number | null; timeoutMs?: number } = {}): BaseChatModel {
   const common = { maxRetries: 0, ...(options.timeoutMs ? { timeout: options.timeoutMs } : {}) };

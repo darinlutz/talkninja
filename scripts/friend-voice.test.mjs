@@ -59,7 +59,11 @@ describe('agent settings', () => {
     assert.equal(c.platform_settings.privacy.record_voice, false);
     assert.equal(c.platform_settings.privacy.retention_days, 0);
     const { llm, backup_llm_config } = c.conversation_config.agent.prompt;
-    for (const model of [llm, ...backup_llm_config.order, c.platform_settings.analysis_llm]) assert.match(model, /^(gpt|claude)-/, model);
+    for (const model of [llm, ...backup_llm_config.order, c.platform_settings.analysis_llm]) {
+      assert.match(model, /^(gpt|claude)-/, model);
+      // Shut down by OpenAI by 2027-01-14; ElevenLabs refuses to create an agent with one
+      assert.doesNotMatch(model, /^gpt-(3|4|5(-|$))/, model);
+    }
     // The browser may not replace the prompt, voice or model
     assert.equal('overrides' in c.platform_settings, false);
   });

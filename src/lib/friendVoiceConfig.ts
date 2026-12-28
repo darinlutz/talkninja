@@ -63,10 +63,13 @@ export function friendAgentConfig(input: { language: Language; gender: VoiceGend
           prompt: agentPrompt(language),
           // OpenAI and Anthropic only, the AI companies the Privacy Policy names. ElevenLabs' own defaults (also for
           // the backup and analysis_llm below) are Google's.
-          llm: 'gpt-4.1-mini',
+          // ElevenLabs refuses retired models: GET /v1/convai/llm/list says which are (deprecation_info).
+          llm: 'gpt-6-luna',
+          // No thinking before a reply, so it starts sooner
+          reasoning_effort: 'none',
           temperature: 0.7,
           max_tokens: 200,
-          backup_llm_config: { preference: 'override', order: ['gpt-4o-mini', 'claude-haiku-4-5'] },
+          backup_llm_config: { preference: 'override', order: ['claude-haiku-5-5', 'gpt-5.4-mini'] },
         },
         dynamic_variables: {
           dynamic_variable_placeholders: { scenario: 'orderingFood', difficulty: 'Easy', vocabulary: '(none)' },
@@ -93,7 +96,7 @@ export function friendAgentConfig(input: { language: Language; gender: VoiceGend
       auth: { enable_auth: true },
       // No recording, and the transcript is set to be deleted rather than kept
       privacy: { record_voice: false, retention_days: 0, delete_audio: true, delete_transcript_and_pii: true },
-      analysis_llm: 'gpt-5-nano',
+      analysis_llm: 'gpt-6-luna',
     },
   };
 }

@@ -5,7 +5,7 @@
 // Every place the site calls a chat model, with the model it used before models could be chosen
 export const AI_FEATURES = {
   translate: 'gpt-4o',
-  uiTranslate: 'gpt-4o-mini',
+  uiTranslate: 'gpt-6-luna',
   friendChat: 'gpt-4o',
   grammarCheck: 'gpt-4o',
   wordAlignment: 'gpt-4o',
@@ -38,7 +38,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
 // which has no EU adequacy decision, and no transfer safeguard is in place (see docs/privacy.md). Don't add a
 // provider without updating the Privacy Policy's list of service providers (src/lib/legal.ts).
 export const AI_MODELS = [
-  'gpt-4o-mini',
+  'gpt-6-luna',
   'gpt-4o',
   'gpt-4.1-nano',
   'gpt-4.1-mini',

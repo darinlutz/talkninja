@@ -389,12 +389,12 @@ describe('routing and fallback', () => {
       'gpt-4o': fakeProvider('OpenAI', 'cloud', () => {
         throw Object.assign(new Error('down'), { status: 500 });
       }),
-      'gpt-4o-mini': fakeProvider('OpenAI', 'cloud', (call) => ok('{"translation":"mini"}', call.model)),
+      'gpt-6-luna': fakeProvider('OpenAI', 'cloud', (call) => ok('{"translation":"mini"}', call.model)),
     };
-    const h = harness({ global: { routingMode: 'cloudOnly', cloudRetries: 0, cloudFallbackModel: 'gpt-4o-mini' } });
+    const h = harness({ global: { routingMode: 'cloudOnly', cloudRetries: 0, cloudFallbackModel: 'gpt-6-luna' } });
     h.deps.cloudProvider = (model) => (calls.push(model), providers[model]);
     const result = await generate(request(), h.deps);
-    assert.equal(result.model, 'gpt-4o-mini');
+    assert.equal(result.model, 'gpt-6-luna');
     assert.equal(result.fallbackReason, 'cloudFailed');
   });
 });
