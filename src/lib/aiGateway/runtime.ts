@@ -1,5 +1,5 @@
 import { aiServicesOn, AiServicesStoppedError } from '../aiKillSwitch';
-import { SYSTEM_AI_MODEL_CATEGORY, type AiFeature } from '../aiModelList';
+import { AI_FEATURES, SYSTEM_AI_MODEL_CATEGORY, type AiFeature } from '../aiModelList';
 import { getAiModel } from '../aiModelSettings';
 import { addTokensToCurrentAiUsage } from '../aiTokenUsage';
 import { DEFAULT_FEATURE_SETTINGS, defaultBudget, defaultGlobalSettings, DEFAULT_LOCAL_MODELS } from './config';
@@ -64,7 +64,7 @@ async function snapshot(feature: AiFeature, category: string): Promise<GatewaySn
       servers: [],
       prices: new Map(defaultPriceCatalog().map((p) => [p.model, p])),
       budget: defaultBudget(),
-      aiModelControl: await getAiModel(feature, category).catch(() => 'gpt-4o'),
+      aiModelControl: await getAiModel(feature, category).catch(() => AI_FEATURES[feature]),
     };
   }
 }

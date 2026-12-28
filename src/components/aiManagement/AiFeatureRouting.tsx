@@ -157,7 +157,7 @@ function FeatureEditor({ value, config, onChange }: { value: FeatureSettings; co
         <label className="block">
           <span className="block text-sm font-medium text-dark-blue mb-1">Temperature</span>
           <input type="number" step={0.1} min={L.temperature.min} max={L.temperature.max} placeholder="Feature’s own" className={`${inputClass} w-full`} value={value.temperature ?? ''} onChange={(e) => set('temperature', numberOrNull(e.target.value))} />
-          <span className="text-xs text-slate-500">Claude and gpt-5 models ignore it.</span>
+          <span className="text-xs text-slate-500">Claude, gpt-5 and gpt-6 models ignore it.</span>
         </label>
         <label className="block">
           <span className="block text-sm font-medium text-dark-blue mb-1">Max output tokens</span>

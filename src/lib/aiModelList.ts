@@ -2,18 +2,18 @@
 // No imports, so client components can use it; src/lib/aiModels.ts reads and saves the choices and makes the
 // chat model for each call (chatModel).
 
-// Every place the site calls a chat model, with the model it used before models could be chosen
+// Every place the site calls a chat model, with its default model
 export const AI_FEATURES = {
-  translate: 'gpt-4o',
+  translate: 'gpt-6-luna',
   uiTranslate: 'gpt-6-luna',
-  friendChat: 'gpt-4o',
-  grammarCheck: 'gpt-4o',
-  wordAlignment: 'gpt-4o',
-  practiceSentence: 'gpt-4o',
-  readingTest: 'gpt-4o',
-  testSentence: 'gpt-4o',
-  levelWordTranslation: 'gpt-4o',
-  wordRelevance: 'gpt-4o',
+  friendChat: 'gpt-6-luna',
+  grammarCheck: 'gpt-6-luna',
+  wordAlignment: 'gpt-6-luna',
+  practiceSentence: 'gpt-6-luna',
+  readingTest: 'gpt-6-luna',
+  testSentence: 'gpt-6-luna',
+  levelWordTranslation: 'gpt-6-luna',
+  wordRelevance: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;
@@ -40,12 +40,8 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
 export const AI_MODELS = [
   'gpt-6-luna',
   'gpt-4o',
-  'gpt-4.1-nano',
   'gpt-4.1-mini',
   'gpt-4.1',
-  'gpt-5-nano',
-  'gpt-5-mini',
-  'gpt-5',
   'gpt-5.1',
   'gpt-5.2',
   'gpt-5.4-mini',

@@ -511,7 +511,7 @@ describe('13. feature-level routing overrides', () => {
     assert.equal(overridden.temperature, 0.3);
     assert.equal(overridden.maxOutputTokens, 800);
     assert.equal(overridden.cloudTimeoutMs, 20_000);
-    assert.equal(effectiveFeatureConfig('translate', { ...global, primaryCloudModel: 'gpt-5-mini' }, DEFAULT_FEATURE_SETTINGS.translate, 'gpt-4o', 0).cloudModel, 'gpt-5-mini');
+    assert.equal(effectiveFeatureConfig('translate', { ...global, primaryCloudModel: 'gpt-5.4-mini' }, DEFAULT_FEATURE_SETTINGS.translate, 'gpt-4o', 0).cloudModel, 'gpt-5.4-mini');
   });
 
   test('assessment features stay on the cloud by default while the rest inherit Auto', async () => {

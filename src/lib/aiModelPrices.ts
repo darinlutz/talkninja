@@ -9,12 +9,8 @@ export type AiModelPrice = { input: number; cachedInput: number; output: number 
 export const AI_MODEL_PRICES: Record<AiModel, AiModelPrice> = {
   'gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 },
   'gpt-4o': { input: 2.5, cachedInput: 1.25, output: 10 },
-  'gpt-4.1-nano': { input: 0.1, cachedInput: 0.025, output: 0.4 },
   'gpt-4.1-mini': { input: 0.4, cachedInput: 0.1, output: 1.6 },
   'gpt-4.1': { input: 2, cachedInput: 0.5, output: 8 },
-  'gpt-5-nano': { input: 0.05, cachedInput: 0.005, output: 0.4 },
-  'gpt-5-mini': { input: 0.25, cachedInput: 0.025, output: 2 },
-  'gpt-5': { input: 1.25, cachedInput: 0.125, output: 10 },
   'gpt-5.1': { input: 1.25, cachedInput: 0.125, output: 10 },
   'gpt-5.2': { input: 1.75, cachedInput: 0.175, output: 14 },
   'gpt-5.4-mini': { input: 0.75, cachedInput: 0.075, output: 4.5 },
