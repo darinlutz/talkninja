@@ -7,13 +7,15 @@ import type { Language } from '@/lib/translate';
 import type { WordCategory } from '@/lib/language';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import ColoredSegments from '@/components/ColoredSegments';
+import SpeakButtons from '@/components/SpeakButtons';
 import TestDifficultySelector from '@/components/TestDifficultySelector';
 import {
   alignTexts,
-  FEMALE_VOICE,
+  FEMALE_SLOW_VOICE,
   fetchTestItem,
-  MALE_VOICE,
+  MALE_SLOW_VOICE,
   speakText,
+  type Speaker,
   withLanguages,
   type TestDifficulty,
   type TestHistory,
@@ -26,7 +28,6 @@ import ProgressUpdate from '@/components/ProgressUpdate';
 // Items per training session
 const TRAINING_LENGTH = 10;
 
-type SpeakStatus = 'idle' | 'loading' | 'error';
 
 type TrainingItem = {
   text: string;
@@ -67,24 +68,24 @@ export default function Training({
   const [completed, setCompleted] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [speakStatus, setSpeakStatus] = useState<SpeakStatus>('idle');
-  const [speakFemaleStatus, setSpeakFemaleStatus] = useState<SpeakStatus>('idle');
+  // The speaker button whose audio is loading
+  const [speaking, setSpeaking] = useState<Speaker | null>(null);
 
   // Session memory so the same words/sentences don't keep coming up.
   // Resets on page reload.
   const history = useRef<TestHistory>({ usedWordsByCategory: {}, recentSentences: [] });
   const nextItemId = useRef(1);
 
-  const speak = async (text: string, voice: string, setSpeak: (s: SpeakStatus) => void) => {
+  const speak = async (text: string, voice: Speaker) => {
     if (!text.trim()) return;
 
-    setSpeak('loading');
+    setSpeaking(voice);
     try {
       await speakText(text, voice, learnLanguage);
-      setSpeak('idle');
     } catch (error) {
-      setSpeak('error');
       setMessage(error instanceof Error ? error.message : 'Failed to play audio. Please try again.');
+    } finally {
+      setSpeaking((current) => (current === voice ? null : current));
     }
   };
 
@@ -127,9 +128,9 @@ export default function Training({
 
       // Alternate voices: male on odd items, female on even ones
       if (newCount % 2 === 1) {
-        speak(text, MALE_VOICE, setSpeakStatus);
+        speak(text, MALE_SLOW_VOICE);
       } else {
-        speak(text, FEMALE_VOICE, setSpeakFemaleStatus);
+        speak(text, FEMALE_SLOW_VOICE);
       }
     } catch (error) {
       setStatus('error');
@@ -173,28 +174,12 @@ export default function Training({
               <span translate="no">{item.text}</span>
             )}
           </div>
-          <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-            <button
-              type="button"
-              onClick={() => item && speak(item.text, MALE_VOICE, setSpeakStatus)}
-              disabled={!item || speakStatus === 'loading'}
-              aria-label="Speak"
-              title="Speak"
-              className={buttonClassName}
-            >
-              {speakStatus === 'loading' ? spinner : <span aria-hidden="true">🔊 ♂</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => item && speak(item.text, FEMALE_VOICE, setSpeakFemaleStatus)}
-              disabled={!item || speakFemaleStatus === 'loading'}
-              aria-label="Speak (female voice)"
-              title="Speak (female voice)"
-              className={buttonClassName}
-            >
-              {speakFemaleStatus === 'loading' ? spinner : <span aria-hidden="true">🔊 ♀</span>}
-            </button>
-          </div>
+          <SpeakButtons
+            onSpeak={(voice) => item && speak(item.text, voice)}
+            speaking={speaking}
+            disabled={!item}
+            className={buttonClassName}
+          />
         </div>
       </div>
 

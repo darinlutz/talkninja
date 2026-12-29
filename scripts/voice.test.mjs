@@ -17,6 +17,8 @@ import {
   modelSupportsLanguage,
   OPENAI_DEFAULT_VOICES,
   requestedGender,
+  SLOW_SPEED,
+  slowVoiceEnvName,
   voiceEnvName,
 } from '../src/lib/voiceConfig.ts';
 import { LANGUAGES } from '../src/lib/languages.ts';
@@ -55,6 +57,26 @@ describe('voice selection', () => {
     assert.equal(male.languageCode, 'vi');
     assert.equal(male.model, DEFAULT_ELEVENLABS_MODEL);
     assert.ok(modelSupportsLanguage(male.model, 'Vietnamese'));
+  });
+
+  test('slow speech uses the slow voices, slowed down; normal speech never does', () => {
+    const SLOW_MALE = 'SlOwMaLeVoIcE1234567';
+    const env = { ...ENV, [slowVoiceEnvName('Vietnamese', 'male')]: SLOW_MALE };
+    assert.equal(slowVoiceEnvName('Vietnamese', 'male'), 'TALKNINJA_VIETNAMESE_MALE_SLOW_VOICE_ID');
+    const slow = pick('Vietnamese', 'male', { env, slow: true });
+    assert.equal(slow.voiceId, SLOW_MALE);
+    assert.equal(slow.speed, SLOW_SPEED);
+    assert.ok(SLOW_SPEED >= 0.7 && SLOW_SPEED < 0.9);
+    const normal = pick('Vietnamese', 'male', { env });
+    assert.equal(normal.voiceId, MALE);
+    assert.equal(normal.speed, 1);
+    // No slow voice, or a mistyped one: the usual voice, slowly
+    for (const bad of [undefined, 'not an id']) {
+      const usual = pick('Vietnamese', 'female', { env: { ...env, TALKNINJA_VIETNAMESE_FEMALE_SLOW_VOICE_ID: bad }, slow: true });
+      assert.equal(usual.voiceId, FEMALE);
+      assert.equal(usual.speed, SLOW_SPEED);
+    }
+    assert.equal(pick('Spanish', 'male', { env, slow: true }).provider, 'openai');
   });
 
   test('English and French keep the existing default voices', () => {
@@ -154,10 +176,11 @@ describe('voice selection', () => {
 describe('audio cache', async () => {
   const { speechCacheKey } = await import('../src/lib/speech.ts');
   test('cached audio is tied to its provider, voice, model, language and text', () => {
-    const vi = { provider: 'elevenlabs', voiceId: MALE, model: 'eleven_flash_v2_5', languageCode: 'vi', gender: 'male', source: 'environment' };
+    const vi = { provider: 'elevenlabs', voiceId: MALE, model: 'eleven_flash_v2_5', languageCode: 'vi', speed: 1, gender: 'male', source: 'environment' };
     const base = speechCacheKey(vi, 'Vietnamese', 'Xin chào');
     assert.notEqual(base, speechCacheKey({ ...vi, voiceId: FEMALE }, 'Vietnamese', 'Xin chào'), 'another voice');
     assert.notEqual(base, speechCacheKey({ ...vi, model: 'eleven_v3' }, 'Vietnamese', 'Xin chào'), 'another model');
+    assert.notEqual(base, speechCacheKey({ ...vi, speed: SLOW_SPEED }, 'Vietnamese', 'Xin chào'), 'another speed');
     assert.notEqual(base, speechCacheKey(vi, 'English', 'Xin chào'), 'another language');
     assert.notEqual(base, speechCacheKey({ provider: 'openai', voice: 'alloy', gender: 'male', problem: null }, 'Vietnamese', 'Xin chào'), 'the default voice');
     assert.notEqual(base, speechCacheKey(vi, 'Vietnamese', 'Xin chào!'), 'other text');
@@ -196,7 +219,7 @@ describe('voice source guards', () => {
 
   test('/api/speak picks the voice on the server and tells the browser only the provider', () => {
     const speak = read('src/app/api/speak/route.ts');
-    assert.match(speak, /synthesizeSpeech\(\{ text, language, gender \}\)/);
+    assert.match(speak, /synthesizeSpeech\(\{ text, language, gender, slow: body\.slow === true \}\)/);
     assert.match(speak, /'X-Voice-Provider': result\.provider/);
     assert.doesNotMatch(speak, /voiceId/);
   });
@@ -214,8 +237,17 @@ describe('voice source guards', () => {
     }
   });
 
+  test('only the speaker buttons can speak at normal speed; everything else is slow', () => {
+    for (const file of ['src/components/Training.tsx', 'src/components/ReadingTest.tsx', 'src/components/WritingTest.tsx', 'src/components/LanguageForm.tsx']) {
+      assert.match(read(file), /<SpeakButtons/, file);
+      assert.doesNotMatch(read(file), /\b(FE)?MALE_VOICE\b/, file);
+    }
+    assert.match(read('src/app/language/page.tsx'), /voice: Speaker = slowSpeaker\(friendVoice\)/);
+    assert.match(read('src/lib/friendAgent.ts'), /resolveVoice\(language, gender, true\)/);
+  });
+
   test('the learning tabs send the language of the text and the speaker', () => {
-    assert.match(read('src/lib/languageTestClient.ts'), /JSON\.stringify\(\{ text, gender: voice, language \}\)/);
+    assert.match(read('src/lib/languageTestClient.ts'), /JSON\.stringify\(\{ text, gender, slow, language \}\)/);
     for (const file of ['src/components/Training.tsx', 'src/components/ReadingTest.tsx']) {
       assert.match(read(file), /speakText\(text, voice, learnLanguage\)/, file);
     }

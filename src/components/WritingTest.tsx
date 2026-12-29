@@ -7,18 +7,20 @@ import type { Language } from '@/lib/translate';
 import type { WordCategory } from '@/lib/language';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import ColoredSegments from '@/components/ColoredSegments';
+import SpeakButtons from '@/components/SpeakButtons';
 import TestDifficultySelector from '@/components/TestDifficultySelector';
 import TestScore from '@/components/TestScore';
 import {
   alignTexts,
-  FEMALE_VOICE,
+  FEMALE_SLOW_VOICE,
   fetchTestItem,
-  MALE_VOICE,
+  MALE_SLOW_VOICE,
   markMismatchedLetters,
   PASSING_SCORE,
   playChime,
   playError,
   speakText,
+  type Speaker,
   TEST_LENGTH,
   withLanguages,
   type TestDifficulty,
@@ -30,7 +32,6 @@ import type { RecordedActivity } from '@/lib/languageLevels';
 import { progressFor, useProgressRecorder, useWorkingLevelDefault } from '@/lib/useLanguageProgress';
 import ProgressUpdate from '@/components/ProgressUpdate';
 
-type SpeakStatus = 'idle' | 'loading' | 'error';
 
 // Submits allowed per item before the answer is revealed
 const CHANCES = 3;
@@ -85,8 +86,8 @@ export default function WritingTest({
   const [alignment, setAlignment] = useState<Alignment | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [speakStatus, setSpeakStatus] = useState<SpeakStatus>('idle');
-  const [speakFemaleStatus, setSpeakFemaleStatus] = useState<SpeakStatus>('idle');
+  // The speaker button whose audio is loading
+  const [speaking, setSpeaking] = useState<Speaker | null>(null);
 
   // Session memory so the same words/sentences don't keep coming up.
   // Resets on page reload.
@@ -146,16 +147,16 @@ export default function WritingTest({
     };
   }, [solved, wordText, answerText, currentAlignment, alignmentKey, wordLanguage, answerLanguage]);
 
-  const speak = async (text: string, voice: string, setSpeak: (s: SpeakStatus) => void) => {
+  const speak = async (text: string, voice: Speaker) => {
     if (!text.trim()) return;
 
-    setSpeak('loading');
+    setSpeaking(voice);
     try {
       await speakText(text, voice, wordLanguage);
-      setSpeak('idle');
     } catch (error) {
-      setSpeak('error');
       setMessage(error instanceof Error ? error.message : 'Failed to play audio. Please try again.');
+    } finally {
+      setSpeaking((current) => (current === voice ? null : current));
     }
   };
 
@@ -183,7 +184,7 @@ export default function WritingTest({
       setShowText(false);
       setStatus('idle');
 
-      speak(newItem.texts[wordLanguage] ?? '', MALE_VOICE, setSpeakStatus);
+      speak(newItem.texts[wordLanguage] ?? '', MALE_SLOW_VOICE);
       return true;
     } catch (error) {
       setStatus('error');
@@ -242,7 +243,7 @@ export default function WritingTest({
       if (testInProgress) setCorrectCount((n) => n + 1);
       setShowText(true);
       playChime();
-      speak(wordText, FEMALE_VOICE, setSpeakFemaleStatus);
+      speak(wordText, FEMALE_SLOW_VOICE);
     } else {
       const attempts = wrongAttempts + 1;
       setWrongAttempts(attempts);
@@ -300,28 +301,12 @@ export default function WritingTest({
               className="flex-1 px-4 py-3 bg-white border border-slate-300 rounded-lg text-dark-blue placeholder-slate-400 focus:outline-none focus:border-powder-600 focus:ring-1 focus:ring-powder-500 transition-colors resize-none text-[2rem]"
             />
           )}
-          <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-            <button
-              type="button"
-              onClick={() => speak(wordText, MALE_VOICE, setSpeakStatus)}
-              disabled={!wordText.trim() || speakStatus === 'loading'}
-              aria-label="Speak"
-              title="Speak"
-              className={buttonClassName}
-            >
-              {speakStatus === 'loading' ? spinner : <span aria-hidden="true">🔊 ♂</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => speak(wordText, FEMALE_VOICE, setSpeakFemaleStatus)}
-              disabled={!wordText.trim() || speakFemaleStatus === 'loading'}
-              aria-label="Speak (female voice)"
-              title="Speak (female voice)"
-              className={buttonClassName}
-            >
-              {speakFemaleStatus === 'loading' ? spinner : <span aria-hidden="true">🔊 ♀</span>}
-            </button>
-          </div>
+          <SpeakButtons
+            onSpeak={(voice) => speak(wordText, voice)}
+            speaking={speaking}
+            disabled={!wordText.trim()}
+            className={buttonClassName}
+          />
         </div>
       </div>
 

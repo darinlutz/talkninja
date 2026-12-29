@@ -5,7 +5,8 @@ import { Eye, EyeOff } from 'lucide-react';
 import type { Language } from '@/lib/translate';
 import type { WordCategory } from '@/lib/language';
 import { DIFFICULTY_LEVELS, difficultyOptionLabel } from '@/lib/languageTestClient';
-import { alignTexts, FEMALE_VOICE, MALE_VOICE, speakText } from '@/lib/languageTestClient';
+import SpeakButtons from '@/components/SpeakButtons';
+import { alignTexts, speakText, type Speaker } from '@/lib/languageTestClient';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 import ColoredTextArea from '@/components/ColoredTextArea';
 import SpeakPractice from '@/components/SpeakPractice';
@@ -86,10 +87,10 @@ export default function LanguageForm({ wordLanguage, answerLanguage }: LanguageF
     sentenceSegments: AlignedSegment[];
     translationSegments: AlignedSegment[];
   } | null>(null);
-  const [speakFemaleStatus, setSpeakFemaleStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [speakStatus, setSpeakStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  // The speaker button whose audio is loading
+  const [speaking, setSpeaking] = useState<Speaker | null>(null);
   const [showAnswer, setShowAnswer] = useState(true);
   // "1"-"8" are generated sentences on the Difficulty scale
   const [mode, setMode] = useState<'words' | 'fastPhrases' | 'generalPhrases' | `${number}`>('words');
@@ -125,20 +126,20 @@ export default function LanguageForm({ wordLanguage, answerLanguage }: LanguageF
   const maskText = (text: string) => text.replace(/\S/g, '•');
 
   // The server picks the male or female voice for the language (src/lib/voiceSettings.ts)
-  const handleSpeak = async (voice: string, setVoiceStatus: (status: 'idle' | 'loading' | 'error') => void) => {
+  const handleSpeak = async (voice: Speaker) => {
     if (!word.trim()) return;
 
-    setVoiceStatus('loading');
+    setSpeaking(voice);
     setMessage('');
 
     try {
       await speakText(word, voice, wordLanguage);
-      setVoiceStatus('idle');
     } catch (error) {
-      setVoiceStatus('error');
       setMessage(
         error instanceof Error ? error.message : 'Failed to play audio. Please try again.'
       );
+    } finally {
+      setSpeaking((current) => (current === voice ? null : current));
     }
   };
 
@@ -467,36 +468,7 @@ export default function LanguageForm({ wordLanguage, answerLanguage }: LanguageF
             rows={2}
             large
           />
-          <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-            <button
-              type="button"
-              onClick={() => handleSpeak(MALE_VOICE, setSpeakStatus)}
-              disabled={!word.trim() || speakStatus === 'loading'}
-              aria-label="Listen (male voice)"
-              title="Listen (male voice)"
-              className="practice-btn"
-            >
-              {speakStatus === 'loading' ? (
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-              ) : (
-                <span aria-hidden="true">🔊 ♂</span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSpeak(FEMALE_VOICE, setSpeakFemaleStatus)}
-              disabled={!word.trim() || speakFemaleStatus === 'loading'}
-              aria-label="Listen (female voice)"
-              title="Listen (female voice)"
-              className="practice-btn"
-            >
-              {speakFemaleStatus === 'loading' ? (
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-              ) : (
-                <span aria-hidden="true">🔊 ♀</span>
-              )}
-            </button>
-          </div>
+          <SpeakButtons onSpeak={handleSpeak} speaking={speaking} disabled={!word.trim()} />
         </div>
       </div>
 

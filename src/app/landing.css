@@ -313,7 +313,9 @@
 @media (prefers-reduced-motion: reduce) { .landing .friend-voice-dot-on { animation: none; } }
 .landing .chat-bubble { max-width: 80%; padding: .6rem 1rem; white-space: pre-wrap; line-height: 1.55; }
 .landing .chat-bubble-friend { background: oklch(1 0 0 / 8%); color: var(--ink-inverse); border-radius: 0 .9rem .9rem .9rem; }
-.landing .chat-bubble-me { background: var(--primary); color: white; border-radius: .9rem 0 .9rem .9rem; }
+.landing .chat-bubble-me { background: color-mix(in oklab, var(--primary) 24%, oklch(0.13 0.035 262)); border: 1px solid color-mix(in oklab, var(--primary) 70%, white); color: white; border-radius: .9rem 0 .9rem .9rem; }
+.landing .chat-translation { margin-top: .45rem; padding-top: .45rem; border-top: 1px solid oklch(1 0 0 / 16%); }
+.landing .chat-note { margin-top: .3rem; font-size: .9rem; }
 @media (max-width: 700px) {
   .landing .practice-main { padding-block: 2rem 3rem; }
   .landing .practice-panel { padding: 1.25rem; border-radius: 1rem; }

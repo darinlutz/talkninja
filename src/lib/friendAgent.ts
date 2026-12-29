@@ -12,7 +12,7 @@ import { query, transaction } from './db';
 import { ElevenLabsError, elevenLabsApiKey } from './elevenLabs';
 import { friendAgentConfig } from './friendVoiceConfig';
 import type { Language } from './languages';
-import { elevenLabsLanguageCode, isValidVoiceId, type VoiceGender } from './voiceConfig';
+import { elevenLabsLanguageCode, isValidVoiceId, SLOW_SPEED, type VoiceGender } from './voiceConfig';
 import { resolveVoice } from './voiceSettings';
 
 const API = 'https://api.elevenlabs.io';
@@ -73,9 +73,10 @@ function parseAgent(value: string | undefined): SavedAgent | null {
 }
 
 async function friendAgent(language: Language, gender: VoiceGender): Promise<{ key: string; id: string }> {
-  const voice = await resolveVoice(language, gender);
+  // The site speaks slowly unless a learner asks for normal speed
+  const voice = await resolveVoice(language, gender, true);
   const voiceId = voice.provider === 'elevenlabs' ? voice.voiceId : await defaultVoice(gender);
-  const config = friendAgentConfig({ language, gender, voiceId });
+  const config = friendAgentConfig({ language, gender, voiceId, speed: SLOW_SPEED });
   const version = createHash('sha256').update(JSON.stringify(config)).digest('hex').slice(0, 16);
   const key = `friend_agent:${elevenLabsLanguageCode(language)}:${gender}`;
 

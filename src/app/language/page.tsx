@@ -9,7 +9,9 @@ import ReadingTest from '@/components/ReadingTest';
 import Training from '@/components/Training';
 import WritingTest from '@/components/WritingTest';
 import ColoredTextArea from '@/components/ColoredTextArea';
-import FriendVoiceChat from '@/components/FriendVoiceChat';
+import FriendMessage, { type FriendChatMessage } from '@/components/FriendMessage';
+import FriendVoiceChat, { type FriendVoicePhase } from '@/components/FriendVoiceChat';
+import SpeakButtons from '@/components/SpeakButtons';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import type { Language } from '@/lib/translate';
 import type { GrammarToken } from '@/lib/grammarCheck';
@@ -25,8 +27,12 @@ import {
   fetchLanguageProgress,
   MALE_VOICE,
   saveLanguagePreferences,
+  slowSpeaker,
+  speakerGender,
   speakText,
   type ProgressMap,
+  type Speaker,
+  type SpeakerGender,
 } from '@/lib/languageTestClient';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 
@@ -155,8 +161,7 @@ function Language() {
   const [wordCategoryCount, setWordCategoryCount] = useState<number | null>(null);
   const [totalMatched, setTotalMatched] = useState(0);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [writingSpeakStatus, setWritingSpeakStatus] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [writingSpeakFemaleStatus, setWritingSpeakFemaleStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [writingSpeaking, setWritingSpeaking] = useState<Speaker | null>(null);
   const [message, setMessage] = useState('');
 
   // Session memory: words/phrases already generated per category, so the
@@ -192,8 +197,8 @@ function Language() {
     'idle' | 'loading' | 'success' | 'error'
   >('idle');
   const [translatorMessage, setTranslatorMessage] = useState('');
-  // The speak button whose audio is loading ('top-male', 'bottom-female', ...)
-  const [translatorSpeaking, setTranslatorSpeaking] = useState<string | null>(null);
+  // The box and speaker button whose audio is loading
+  const [translatorSpeaking, setTranslatorSpeaking] = useState<{ box: 'top' | 'bottom'; voice: Speaker } | null>(null);
   // The top text the bottom box's translation was made from
   const [translatedFrom, setTranslatedFrom] = useState('');
   // Matching colors for the two boxes, for the texts they were made for (ColoredTextArea only shows them while
@@ -205,9 +210,10 @@ function Language() {
     bottomSegments: AlignedSegment[];
   } | null>(null);
 
-  const [friendMessages, setFriendMessages] = useState<
-    { role: 'user' | 'assistant'; content: string }[]
-  >([]);
+  const [friendMessages, setFriendMessages] = useState<FriendChatMessage[]>([]);
+  const nextFriendMessageId = useRef(1);
+  const friendChatRef = useRef<HTMLDivElement>(null);
+  // By message ID
   const [friendCorrections, setFriendCorrections] = useState<Record<number, GrammarToken[]>>({});
   const [friendStarted, setFriendStarted] = useState(false);
   const [friendInput, setFriendInput] = useState('');
@@ -217,15 +223,18 @@ function Language() {
   const [friendDifficulty, setFriendDifficulty] = useState(3);
   // The kind of chat, picked with the radio buttons
   const [friendScenario, setFriendScenario] = useState<FriendScenario>(DEFAULT_FRIEND_SCENARIO);
-  // A voice conversation is connecting or going on
-  const [friendVoiceActive, setFriendVoiceActive] = useState(false);
+  const [friendVoicePhase, setFriendVoicePhase] = useState<FriendVoicePhase>('idle');
+  // A voice conversation is connecting, going on or paused: the choices it started with are locked
+  const friendVoiceActive = friendVoicePhase !== 'idle';
+  // It has the microphone and the speaker, so nothing else may speak
+  const friendVoiceTalking = friendVoiceActive && friendVoicePhase !== 'paused';
   const [friendInputTranslation, setFriendInputTranslation] = useState('');
-  // The voice whose audio is loading, and the friend's voice: the last speak button pressed, also used to read
-  // new messages aloud
-  const [friendSpeaking, setFriendSpeaking] = useState<string | null>(null);
-  const [friendVoice, setFriendVoice] = useState(MALE_VOICE);
-  const [friendReplyTranslation, setFriendReplyTranslation] = useState('');
-  const [showFriendReplyTranslation, setShowFriendReplyTranslation] = useState(false);
+  // The voice speaking, and whether the friend is a man or a woman: that of the last speaker button pressed. New
+  // messages are read aloud in the slow voice
+  const [friendSpeaking, setFriendSpeaking] = useState<Speaker | null>(null);
+  const [friendVoice, setFriendVoice] = useState<SpeakerGender>(MALE_VOICE);
+  // Each message's translation, under it
+  const [showFriendTranslations, setShowFriendTranslations] = useState(true);
 
   useEffect(() => {
     let isCurrent = true;
@@ -485,28 +494,22 @@ function Language() {
     await writingAdvanceAndFetchNew();
   };
 
-  const speakWritingWordText = async (
-    voice: string,
-    setStatus: (status: 'idle' | 'loading' | 'error') => void
-  ) => {
+  const handleWritingSpeak = async (voice: Speaker) => {
     if (!writingWordText.trim()) return;
 
-    setStatus('loading');
+    setWritingSpeaking(voice);
     setMessage('');
 
     try {
       await speakText(writingWordText, voice, learnLanguage);
-      setStatus('idle');
     } catch (error) {
-      setStatus('error');
       setMessage(
         error instanceof Error ? error.message : 'Failed to play audio. Please try again.'
       );
+    } finally {
+      setWritingSpeaking((current) => (current === voice ? null : current));
     }
   };
-
-  const handleWritingSpeak = () => speakWritingWordText('male', setWritingSpeakStatus);
-  const handleWritingSpeakFemale = () => speakWritingWordText('female', setWritingSpeakFemaleStatus);
 
 
   // Keeps the Writing tab's word/sentence in the language being learned,
@@ -584,11 +587,11 @@ function Language() {
     };
   }, [activeWordCategory]);
 
-  // The language is that of the box being read aloud; the server picks the male or female voice for it
-  const handleTranslatorSpeak = async (text: string, language: Language, voice: string, key: string) => {
+  // The language is that of the box being read aloud; the server picks the voice for it
+  const handleTranslatorSpeak = async (text: string, language: Language, voice: Speaker, box: 'top' | 'bottom') => {
     if (!text.trim()) return;
 
-    setTranslatorSpeaking(key);
+    setTranslatorSpeaking({ box, voice });
     setTranslatorMessage('');
 
     try {
@@ -681,7 +684,7 @@ function Language() {
   };
 
   // Resolves once playback finishes (not just starts) so callers can chain audio clips instead of overlapping them
-  const playFriendSpeech = async (text: string, voice: string = friendVoice) => {
+  const playFriendSpeech = async (text: string, voice: Speaker = slowSpeaker(friendVoice)) => {
     if (!text.trim()) return;
 
     setFriendSpeaking(voice);
@@ -697,46 +700,30 @@ function Language() {
     }
   };
 
-  const translateFriendReply = async (text: string) => {
-    if (!text.trim()) return;
+  const newFriendMessage = (role: 'user' | 'assistant', content: string): FriendChatMessage => ({
+    id: nextFriendMessageId.current++,
+    role,
+    content,
+  });
 
-    try {
-      const response = await fetch('/api/translate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text,
-          from: learnLanguage,
-          to: userLanguage,
-        }),
-      });
-      // A 429 for the AI limit opens the rate limit dialog
-      void reportRateLimit(response);
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to translate text');
-      }
-
-      setFriendReplyTranslation(data.translation);
-    } catch {
-      // Silently ignore translation errors so they don't interrupt the chat.
-    }
+  const scrollFriendChat = () => {
+    const chat = friendChatRef.current;
+    if (chat) chat.scrollTop = chat.scrollHeight;
   };
 
-  const handleToggleFriendReplyTranslation = () => {
-    setShowFriendReplyTranslation((prev) => !prev);
-    // Replies in a voice conversation aren't translated until asked for
-    const lastReply = [...friendMessages].reverse().find((msg) => msg.role === 'assistant');
-    if (!showFriendReplyTranslation && !friendReplyTranslation && lastReply) translateFriendReply(lastReply.content);
+  // A new message is scrolled into view
+  const lastFriendMessageId = friendMessages.at(-1)?.id;
+  useEffect(scrollFriendChat, [lastFriendMessageId]);
+
+  // So is its translation, unless the learner has scrolled up to read
+  const handleFriendMessageGrow = () => {
+    const chat = friendChatRef.current;
+    if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 200) scrollFriendChat();
   };
 
-  // Replays the friend's last message in the chosen voice, which becomes the friend's voice from then on
-  const handleFriendSpeak = (voice: string) => {
-    setFriendVoice(voice);
+  // Replays the friend's last message in the chosen voice; the friend is that man or woman from then on
+  const handleFriendSpeak = (voice: Speaker) => {
+    setFriendVoice(speakerGender(voice));
     const lastAssistantMessage = [...friendMessages].reverse().find((msg) => msg.role === 'assistant');
     if (lastAssistantMessage) {
       playFriendSpeech(lastAssistantMessage.content, voice);
@@ -759,18 +746,13 @@ function Language() {
     setFriendMessage('');
     setFriendInput('');
     setFriendInputTranslation('');
-    setFriendReplyTranslation('');
   };
 
   const handleFriendVoiceMessage = (role: 'user' | 'assistant', content: string) => {
-    setFriendMessages((prev) => [...prev, { role, content }]);
+    const message = newFriendMessage(role, content);
+    setFriendMessages((prev) => [...prev, message]);
     // The conversation can be carried on by typing once it ends
     setFriendStarted(true);
-    // Only translated while the learner is looking, since a spoken conversation has many replies
-    if (role === 'assistant') {
-      setFriendReplyTranslation('');
-      if (showFriendReplyTranslation) translateFriendReply(content);
-    }
   };
 
   // An interrupted reply is shortened to what was heard
@@ -806,12 +788,10 @@ function Language() {
         throw new Error(data.error || 'Failed to start the conversation');
       }
 
-      setFriendMessages([{ role: 'assistant', content: data.reply }]);
+      setFriendMessages([newFriendMessage('assistant', data.reply)]);
       setFriendStarted(true);
       setFriendStatus('idle');
-      setShowFriendReplyTranslation(false);
       playFriendSpeech(data.reply);
-      translateFriendReply(data.reply);
     } catch (error) {
       setFriendStatus('error');
       setFriendMessage(
@@ -820,11 +800,11 @@ function Language() {
     }
   };
 
-  // Checks the user's message for spelling, grammar, and diacritic errors so
-  // it can be rendered word-by-word (correct in green, incorrect in red with
-  // the fix shown alongside in blue). Runs in the background and doesn't
+  // Checks the user's message for spelling, grammar, and diacritic errors, so
+  // mistakes can be shown under it word-by-word (correct in green, incorrect in
+  // red with the fix alongside in blue). Runs in the background and doesn't
   // block or interrupt the chat if it fails.
-  const checkFriendMessage = async (text: string, messageIndex: number) => {
+  const checkFriendMessage = async (text: string, messageId: number) => {
     try {
       const response = await fetch('/api/friend/check', {
         method: 'POST',
@@ -840,7 +820,7 @@ function Language() {
 
       if (!response.ok) return;
 
-      setFriendCorrections((prev) => ({ ...prev, [messageIndex]: data.tokens }));
+      setFriendCorrections((prev) => ({ ...prev, [messageId]: data.tokens }));
     } catch {
       // Silently ignore grammar check errors so they don't interrupt the chat.
     }
@@ -850,15 +830,15 @@ function Language() {
     if (!friendInput.trim()) return;
 
     const messageText = friendInput;
-    const updatedMessages = [...friendMessages, { role: 'user' as const, content: messageText }];
-    const userMessageIndex = updatedMessages.length - 1;
+    const userMessage = newFriendMessage('user', messageText);
+    const updatedMessages = [...friendMessages, userMessage];
     setFriendMessages(updatedMessages);
     setFriendInput('');
     setFriendInputTranslation('');
     setFriendStatus('loading');
     setFriendMessage('');
     const userMessageSpeech = playFriendSpeech(messageText);
-    checkFriendMessage(messageText, userMessageIndex);
+    checkFriendMessage(messageText, userMessage.id);
 
     try {
       const response = await fetch('/api/friend', {
@@ -867,7 +847,7 @@ function Language() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          history: updatedMessages,
+          history: updatedMessages.map(({ role, content }) => ({ role, content })),
           difficulty: friendDifficulty,
           language: learnLanguage,
           scenario: friendScenario,
@@ -882,12 +862,10 @@ function Language() {
         throw new Error(data.error || 'Failed to get a reply');
       }
 
-      setFriendMessages([...updatedMessages, { role: 'assistant', content: data.reply }]);
+      setFriendMessages([...updatedMessages, newFriendMessage('assistant', data.reply)]);
       setFriendStatus('idle');
-      setShowFriendReplyTranslation(false);
       await userMessageSpeech;
       playFriendSpeech(data.reply);
-      translateFriendReply(data.reply);
     } catch (error) {
       setFriendStatus('error');
       setFriendMessage(
@@ -1078,36 +1056,7 @@ function Language() {
                           rows={2}
                         />
                       )}
-                      <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-                        <button
-                          type="button"
-                          onClick={handleWritingSpeak}
-                          disabled={!writingWordText.trim() || writingSpeakStatus === 'loading'}
-                          aria-label="Speak"
-                          title="Speak"
-                          className="practice-btn"
-                        >
-                          {writingSpeakStatus === 'loading' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♂</span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleWritingSpeakFemale}
-                          disabled={!writingWordText.trim() || writingSpeakFemaleStatus === 'loading'}
-                          aria-label="Speak (female voice)"
-                          title="Speak (female voice)"
-                          className="practice-btn"
-                        >
-                          {writingSpeakFemaleStatus === 'loading' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♀</span>
-                          )}
-                        </button>
-                      </div>
+                      <SpeakButtons onSpeak={handleWritingSpeak} speaking={writingSpeaking} disabled={!writingWordText.trim()} />
                     </div>
                   </div>
 
@@ -1284,36 +1233,11 @@ function Language() {
                         placeholder={`Type ${fromLanguage} text here`}
                         rows={3}
                       />
-                      <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-                        <button
-                          type="button"
-                          onClick={() => handleTranslatorSpeak(translatorTopText, fromLanguage, MALE_VOICE, 'top-male')}
-                          disabled={!translatorTopText.trim() || translatorSpeaking !== null}
-                          aria-label="Speak"
-                          title="Speak"
-                          className="practice-btn"
-                        >
-                          {translatorSpeaking === 'top-male' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♂</span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslatorSpeak(translatorTopText, fromLanguage, FEMALE_VOICE, 'top-female')}
-                          disabled={!translatorTopText.trim() || translatorSpeaking !== null}
-                          aria-label="Speak (female voice)"
-                          title="Speak (female voice)"
-                          className="practice-btn"
-                        >
-                          {translatorSpeaking === 'top-female' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♀</span>
-                          )}
-                        </button>
-                      </div>
+                      <SpeakButtons
+                        onSpeak={(voice) => handleTranslatorSpeak(translatorTopText, fromLanguage, voice, 'top')}
+                        speaking={translatorSpeaking?.box === 'top' ? translatorSpeaking.voice : null}
+                        disabled={!translatorTopText.trim() || translatorSpeaking !== null}
+                      />
                     </div>
                   </div>
 
@@ -1352,36 +1276,11 @@ function Language() {
                         placeholder="The translation will appear here"
                         rows={3}
                       />
-                      <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-                        <button
-                          type="button"
-                          onClick={() => handleTranslatorSpeak(translatorBottomText, toLanguage, MALE_VOICE, 'bottom-male')}
-                          disabled={!translatorBottomText.trim() || translatorSpeaking !== null}
-                          aria-label="Speak"
-                          title="Speak"
-                          className="practice-btn"
-                        >
-                          {translatorSpeaking === 'bottom-male' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♂</span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslatorSpeak(translatorBottomText, toLanguage, FEMALE_VOICE, 'bottom-female')}
-                          disabled={!translatorBottomText.trim() || translatorSpeaking !== null}
-                          aria-label="Speak (female voice)"
-                          title="Speak (female voice)"
-                          className="practice-btn"
-                        >
-                          {translatorSpeaking === 'bottom-female' ? (
-                            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                          ) : (
-                            <span aria-hidden="true">🔊 ♀</span>
-                          )}
-                        </button>
-                      </div>
+                      <SpeakButtons
+                        onSpeak={(voice) => handleTranslatorSpeak(translatorBottomText, toLanguage, voice, 'bottom')}
+                        speaking={translatorSpeaking?.box === 'bottom' ? translatorSpeaking.voice : null}
+                        disabled={!translatorBottomText.trim() || translatorSpeaking !== null}
+                      />
                     </div>
                   </div>
 
@@ -1468,7 +1367,8 @@ function Language() {
                     scenario={friendScenario}
                     difficulty={friendDifficulty}
                     disabled={friendStatus === 'loading' || friendSpeaking !== null}
-                    onActiveChange={setFriendVoiceActive}
+                    history={friendMessages}
+                    onPhaseChange={setFriendVoicePhase}
                     onStart={clearFriendChat}
                     onMessage={handleFriendVoiceMessage}
                     onCorrection={handleFriendVoiceCorrection}
@@ -1479,117 +1379,44 @@ function Language() {
                     {/* The conversation is practice content, so it isn't
                         shown in the "I speak" language */}
                     <div
+                      ref={friendChatRef}
                       translate="no"
                       className="practice-chat"
                     >
                       {friendMessages.length === 0 ? (
                         <p className="practice-hint">{friendVoiceActive ? 'What you both say will appear here.' : 'Press Start Talking to speak, or Start Typed Chat to type.'}</p>
                       ) : (
-                        friendMessages.map((msg, i) => (
-                          <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                            <div
-                              className={`chat-bubble ${
-                                msg.role === 'user'
-                                  ? 'chat-bubble-me'
-                                  : 'chat-bubble-friend'
-                              }`}
-                            >
-                              {msg.role === 'user' && friendCorrections[i] ? (
-                                friendCorrections[i].map((token, idx) => (
-                                  <span key={idx}>
-                                    {token.isCorrect ? (
-                                      <span className="text-green-300">{token.word}</span>
-                                    ) : (
-                                      <>
-                                        <span className="text-red-300">{token.word}</span>{' '}
-                                        <span className="bg-white text-blue-700 px-1 rounded">
-                                          {token.correct}
-                                        </span>
-                                      </>
-                                    )}
-                                    {idx < friendCorrections[i].length - 1 ? ' ' : ''}
-                                  </span>
-                                ))
-                              ) : (
-                                msg.content
-                              )}
-                            </div>
-                          </div>
+                        friendMessages.map((message) => (
+                          <FriendMessage
+                            key={message.id}
+                            message={message}
+                            corrections={friendCorrections[message.id]}
+                            learnLanguage={learnLanguage}
+                            userLanguage={userLanguage}
+                            showTranslation={showFriendTranslations}
+                            onGrow={handleFriendMessageGrow}
+                          />
                         ))
                       )}
                     </div>
-                    <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-end">
+                    <div className="flex flex-col gap-3 flex-shrink-0 sm:self-end">
+                      <SpeakButtons
+                        onSpeak={handleFriendSpeak}
+                        speaking={friendSpeaking}
+                        disabled={friendVoiceTalking || friendSpeaking !== null || !friendMessages.some((msg) => msg.role === 'assistant')}
+                      />
                       <button
                         type="button"
-                        onClick={() => handleFriendSpeak(MALE_VOICE)}
-                        disabled={friendVoiceActive || friendSpeaking !== null}
-                        aria-label="Speak"
-                        title="Speak"
-                        aria-pressed={friendVoice === MALE_VOICE}
+                        onClick={() => setShowFriendTranslations((shown) => !shown)}
+                        aria-pressed={showFriendTranslations}
+                        aria-label={showFriendTranslations ? 'Hide translations' : 'Show translations'}
+                        title={showFriendTranslations ? 'Hide translations' : 'Show translations'}
                         className="practice-btn"
                       >
-                        {friendSpeaking === MALE_VOICE ? (
-                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                        ) : (
-                          <span aria-hidden="true">🔊 ♂</span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleFriendSpeak(FEMALE_VOICE)}
-                        disabled={friendVoiceActive || friendSpeaking !== null}
-                        aria-label="Speak (female voice)"
-                        title="Speak (female voice)"
-                        aria-pressed={friendVoice === FEMALE_VOICE}
-                        className="practice-btn"
-                      >
-                        {friendSpeaking === FEMALE_VOICE ? (
-                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-                        ) : (
-                          <span aria-hidden="true">🔊 ♀</span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleToggleFriendReplyTranslation}
-                        disabled={!friendMessages.some((msg) => msg.role === 'assistant')}
-                        aria-label={showFriendReplyTranslation ? 'Hide' : 'Show'}
-                        title={showFriendReplyTranslation ? 'Hide' : 'Show'}
-                        className="practice-btn"
-                      >
-                        {showFriendReplyTranslation ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                        {showFriendTranslations ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                       </button>
                     </div>
                   </div>
-
-                  {/* Translation of the chatbot's most recent message */}
-                  {showFriendReplyTranslation && (
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <textarea
-                        value={friendReplyTranslation}
-                        readOnly
-                        placeholder="The translation will appear here"
-                        rows={3}
-                        className="practice-field"
-                      />
-                      {/* Invisible spacer matching the chat window's button column so the
-                          translation box lines up with the chat window above it. */}
-                      <div
-                        aria-hidden="true"
-                        className="invisible flex flex-row sm:flex-col gap-3 flex-shrink-0"
-                      >
-                        <button type="button" tabIndex={-1} className="practice-btn">
-                          🔊 ♂
-                        </button>
-                        <button type="button" tabIndex={-1} className="practice-btn">
-                          🔊 ♀
-                        </button>
-                        <button type="button" tabIndex={-1} className="practice-btn">
-                          {showFriendReplyTranslation ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
                   {/* Status Message */}
                   {friendMessage && (

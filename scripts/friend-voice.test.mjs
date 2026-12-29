@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FRIEND_SCENARIO_LABELS, FRIEND_SCENARIO_ROLES, FRIEND_SCENARIOS, FRIEND_VOICE_START, isFriendScenario } from '../src/lib/friendScenarios.ts';
+import { FRIEND_SCENARIO_LABELS, FRIEND_SCENARIO_ROLES, FRIEND_SCENARIOS, FRIEND_VOICE_RESUME, FRIEND_VOICE_START, isFriendScenario } from '../src/lib/friendScenarios.ts';
 import {
   FRIEND_VOICE_MAX_SECONDS,
   FRIEND_VOICE_SESSIONS_PER_MONTH,
@@ -17,7 +17,7 @@ import { LANGUAGES } from '../src/lib/languages.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const config = (language = 'Vietnamese') => friendAgentConfig({ language, gender: 'female', voiceId: 'V'.repeat(20) });
+const config = (language = 'Vietnamese') => friendAgentConfig({ language, gender: 'female', voiceId: 'V'.repeat(20), speed: 0.75 });
 
 describe('kinds of chat', () => {
   test('the three the owner asked for, in order', () => {
@@ -41,6 +41,7 @@ describe('agent settings', () => {
     assert.equal(turn.speculative_turn, true);
     assert.equal(tts.model_id, 'eleven_flash_v2_5');
     assert.equal(tts.voice_id, 'V'.repeat(20));
+    assert.equal(tts.speed, 0.75);
   });
 
   test('a conversation costs a bounded amount, and an unattended microphone hangs up', () => {
@@ -72,6 +73,7 @@ describe('agent settings', () => {
     const { prompt } = config().conversation_config.agent.prompt;
     for (const role of Object.values(FRIEND_SCENARIO_ROLES)) assert.ok(prompt.includes(role));
     assert.ok(prompt.includes(FRIEND_VOICE_START));
+    assert.ok(prompt.includes(FRIEND_VOICE_RESUME));
     const used = [...new Set([...prompt.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))].sort();
     assert.deepEqual(used, ['difficulty', 'scenario', 'vocabulary']);
     assert.deepEqual(Object.keys(config().conversation_config.agent.dynamic_variables.dynamic_variable_placeholders).sort(), used);
@@ -96,6 +98,10 @@ describe('source guards', () => {
     const chat = read('src/components/FriendVoiceChat.tsx');
     assert.ok(chat.indexOf('await openMicrophone()') < chat.indexOf("fetch('/api/friend/voice'"));
     assert.match(chat, /addEventListener\('pagehide'/);
+    // Pause ends the call rather than muting it, and Resume keeps the chat
+    assert.match(chat, /finish\(null, false, 'paused'\)/);
+    assert.match(chat, /if \(!resuming\) callbacks\.current\.onStart\(\)/);
+    assert.match(chat, /sendContextualUpdate\(conversationSoFar\(/);
     assert.doesNotMatch(chat, /localStorage|sessionStorage|voiceId|agentId/);
   });
 });

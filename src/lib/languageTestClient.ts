@@ -221,18 +221,32 @@ export const playError = () =>
   );
 
 // The speaker /api/speak is asked for; the server picks the voice for the language (src/lib/voiceSettings.ts)
+// The slow ones are the language's slow, deliberate voices: what the site speaks with, except when a learner presses a
+// normal-speed (green) button (src/components/SpeakButtons.tsx).
 export const MALE_VOICE = 'male';
 export const FEMALE_VOICE = 'female';
+export const MALE_SLOW_VOICE = 'male-slow';
+export const FEMALE_SLOW_VOICE = 'female-slow';
+export type SpeakerGender = typeof MALE_VOICE | typeof FEMALE_VOICE;
+export type Speaker = SpeakerGender | typeof MALE_SLOW_VOICE | typeof FEMALE_SLOW_VOICE;
+
+export const speakerGender = (voice: Speaker): SpeakerGender =>
+  voice === FEMALE_VOICE || voice === FEMALE_SLOW_VOICE ? FEMALE_VOICE : MALE_VOICE;
+export const slowSpeaker = (gender: SpeakerGender): Speaker => (gender === FEMALE_VOICE ? FEMALE_SLOW_VOICE : MALE_SLOW_VOICE);
+
+// How fast the page plays a slow voice's audio when the server had only a normal-speed voice (the pitch is kept)
+const SLOWED_PLAYBACK_RATE = 0.75;
 
 // Audio already played on this page, so pressing a speaker button again plays at once (no new request or paid
 // call). Kept in memory only, as object URLs, for the last SPEECH_CACHE_SIZE clips; a request being made is shared.
 const SPEECH_CACHE_SIZE = 40;
 const SPEECH_TIMEOUT_MS = 30_000;
-const speechCache = new Map<string, Promise<string>>();
+type SpeechClip = { url: string; rate: number };
+const speechCache = new Map<string, Promise<SpeechClip>>();
 // The clip playing now: a new one stops it, so voices never talk over each other
 let playingAudio: HTMLAudioElement | null = null;
 
-function speechAudioUrl(text: string, voice: string, language: string): Promise<string> {
+function speechClip(text: string, voice: Speaker, language: string): Promise<SpeechClip> {
   const key = [language, voice, text].join('\u0000');
   const cached = speechCache.get(key);
   if (cached) {
@@ -240,13 +254,15 @@ function speechAudioUrl(text: string, voice: string, language: string): Promise<
     speechCache.set(key, cached);
     return cached;
   }
+  const gender = speakerGender(voice);
+  const slow = voice === slowSpeaker(gender);
   const request = (async () => {
     let response: Response;
     try {
       response = await fetch('/api/speak', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, gender: voice, language }),
+        body: JSON.stringify({ text, gender, slow, language }),
         signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(SPEECH_TIMEOUT_MS) : undefined,
       });
     } catch (error) {
@@ -261,7 +277,8 @@ function speechAudioUrl(text: string, voice: string, language: string): Promise<
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || 'Failed to generate speech');
     }
-    return URL.createObjectURL(await response.blob());
+    const rate = slow && response.headers.get('X-Voice-Slow') !== 'true' ? SLOWED_PLAYBACK_RATE : 1;
+    return { url: URL.createObjectURL(await response.blob()), rate };
   })();
   speechCache.set(key, request);
   // Failures aren't kept: the next press tries again
@@ -269,9 +286,9 @@ function speechAudioUrl(text: string, voice: string, language: string): Promise<
     if (speechCache.get(key) === request) speechCache.delete(key);
   });
   while (speechCache.size > SPEECH_CACHE_SIZE) {
-    const [oldest, url] = speechCache.entries().next().value!;
+    const [oldest, clip] = speechCache.entries().next().value!;
     speechCache.delete(oldest);
-    url.then((u) => URL.revokeObjectURL(u), () => undefined);
+    clip.then(({ url }) => URL.revokeObjectURL(url), () => undefined);
   }
   return request;
 }
@@ -280,13 +297,14 @@ function speechAudioUrl(text: string, voice: string, language: string): Promise<
 // untilEnd once it has finished (or was stopped by another clip), so callers can chain clips.
 export async function speakText(
   text: string,
-  voice: string,
+  voice: Speaker,
   language: string,
   options: { untilEnd?: boolean } = {}
 ): Promise<void> {
-  const url = await speechAudioUrl(text, voice, language);
+  const { url, rate } = await speechClip(text, voice, language);
   playingAudio?.pause();
   const audio = new Audio(url);
+  audio.playbackRate = rate;
   playingAudio = audio;
   const ended = new Promise<void>((resolve, reject) => {
     audio.onended = () => resolve();

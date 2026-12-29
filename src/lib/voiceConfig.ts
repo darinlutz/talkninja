@@ -7,6 +7,11 @@
 // TALKNINJA_<LANGUAGE>_<MALE|FEMALE>_VOICE_ID (e.g. TALKNINJA_VIETNAMESE_MALE_VOICE_ID). Languages without one keep
 // the site's default OpenAI voices (alloy for male, nova for female). Voice IDs never leave the server, except to
 // Admins on the Admin page.
+//
+// A language can also have a slow, deliberate voice per speaker, TALKNINJA_<LANGUAGE>_<MALE|FEMALE>_SLOW_VOICE_ID. The
+// site speaks slowly unless a learner presses a normal-speed (green) button. ElevenLabs' fast models say a slow voice's
+// words at a normal pace, so slow speech also asks for SLOW_SPEED; a language without slow voices uses its usual
+// ElevenLabs voice at that speed, and the browser slows the OpenAI voices down.
 
 import { LANGUAGE_CODES, type Language } from './languages';
 
@@ -80,6 +85,14 @@ export function voiceEnvName(language: Language, gender: VoiceGender): string {
   return `TALKNINJA_${name}_${gender.toUpperCase()}_VOICE_ID`;
 }
 
+// The environment variable holding a language's slow voice, e.g. TALKNINJA_VIETNAMESE_MALE_SLOW_VOICE_ID
+export function slowVoiceEnvName(language: Language, gender: VoiceGender): string {
+  return voiceEnvName(language, gender).replace(/_VOICE_ID$/, '_SLOW_VOICE_ID');
+}
+
+// ElevenLabs' speed for slow speech (it takes 0.7 to 1.2; 1 is normal)
+export const SLOW_SPEED = 0.75;
+
 // A "VoiceSettings" row: what an Admin saved for a language. A null voice ID means "use the environment variable".
 export type SavedVoiceSettings = {
   maleVoiceId: string | null;
@@ -100,6 +113,8 @@ export type ResolvedVoice =
       voiceId: string;
       model: string;
       languageCode: string;
+      // 1, or SLOW_SPEED for slow speech
+      speed: number;
       // The speaker that will be heard (the other one when the one asked for is off or missing)
       gender: VoiceGender;
       source: VoiceSource;
@@ -115,6 +130,8 @@ export type ResolvedVoice =
 export type VoiceChoiceInput = {
   language: Language;
   gender: VoiceGender | null;
+  // Slow, deliberate speech
+  slow?: boolean;
   saved: SavedVoiceSettings | null;
   env: Record<string, string | undefined>;
   elevenLabsKeySet: boolean;
@@ -146,7 +163,8 @@ export function voiceModel(saved: SavedVoiceSettings | null, env: Record<string,
 //   1. the asked-for speaker's ElevenLabs voice, when it's set, valid and on
 //   2. else the language's other ElevenLabs voice, so the accent stays the same
 //   3. else the site's OpenAI voice for that speaker
-export function chooseVoice({ language, gender, saved, env, elevenLabsKeySet }: VoiceChoiceInput): ResolvedVoice {
+// With slow, each speaker's slow voice comes before their usual one, and either speaks at SLOW_SPEED.
+export function chooseVoice({ language, gender, slow = false, saved, env, elevenLabsKeySet }: VoiceChoiceInput): ResolvedVoice {
   const defaultGender: VoiceGender = saved?.defaultGender ?? 'male';
   const wanted: VoiceGender = gender ?? defaultGender;
   const other: VoiceGender = wanted === 'male' ? 'female' : 'male';
@@ -154,7 +172,10 @@ export function chooseVoice({ language, gender, saved, env, elevenLabsKeySet }: 
   const problems: string[] = [];
 
   for (const g of [wanted, other]) {
-    const voice = configuredVoice(language, g, saved, env);
+    let voice = configuredVoice(language, g, saved, env);
+    const slowId = slow ? env[slowVoiceEnvName(language, g)]?.trim() : undefined;
+    // A mistyped slow voice isn't used: the usual one speaks slowly instead
+    if (isValidVoiceId(slowId)) voice = { ...voice, voiceId: slowId, source: 'environment' };
     if (!voice.voiceId) continue;
     if (!voice.enabled) {
       problems.push(`the ${g} voice is turned off`);
@@ -177,6 +198,7 @@ export function chooseVoice({ language, gender, saved, env, elevenLabsKeySet }: 
       voiceId: voice.voiceId,
       model,
       languageCode: elevenLabsLanguageCode(language),
+      speed: slow ? SLOW_SPEED : 1,
       gender: g,
       source: voice.source,
     };

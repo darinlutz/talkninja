@@ -2,7 +2,7 @@
 // (src/lib/voiceSettings.ts), made by ElevenLabs or OpenAI text to speech. Server only.
 //
 // Recent audio is kept in this server's memory (never on disk or in the database) so the same words replay without
-// another paid call. Its key is everything that changes the sound: provider, voice, model, language and text, so
+// another paid call. Its key is everything that changes the sound: provider, voice, model, speed, language and text, so
 // audio made for one language or voice is never played for another, and a voice changed on the Admin page is heard
 // on the next request.
 import { assertAiServicesOn } from './aiKillSwitch';
@@ -28,7 +28,7 @@ const restingVoices = new Map<string, number>();
 
 export function speechCacheKey(voice: ResolvedVoice, language: Language, text: string): string {
   return voice.provider === 'elevenlabs'
-    ? ['elevenlabs', voice.voiceId, voice.model, voice.languageCode, language, text].join('\u0000')
+    ? ['elevenlabs', voice.voiceId, voice.model, voice.languageCode, voice.speed, language, text].join('\u0000')
     : ['openai', voice.voice, OPENAI_TTS_MODEL, language, text].join('\u0000');
 }
 
@@ -91,7 +91,7 @@ async function speak(voice: ResolvedVoice, language: Language, text: string): Pr
   const making = (async () => {
     const audio =
       voice.provider === 'elevenlabs'
-        ? await elevenLabsSpeech({ text, voiceId: voice.voiceId, model: voice.model, languageCode: voice.languageCode })
+        ? await elevenLabsSpeech({ text, voiceId: voice.voiceId, model: voice.model, languageCode: voice.languageCode, speed: voice.speed })
         : await openAiSpeech(text, voice.voice);
     remember(key, audio);
     return audio;
@@ -104,16 +104,18 @@ async function speak(voice: ResolvedVoice, language: Language, text: string): Pr
   }
 }
 
-export type SpeechResult = { audio: Buffer; provider: 'elevenlabs' | 'openai'; fellBack: boolean };
+export type SpeechResult = { audio: Buffer; provider: 'elevenlabs' | 'openai'; fellBack: boolean; slow: boolean };
 
 // The text spoken in `language` by `gender` (null: the language's default speaker). If the language's ElevenLabs
 // voice fails, the site's OpenAI voice for the same speaker says it instead (and the problem is logged and shown on
-// the Admin page), so learners still hear the words.
-export async function synthesizeSpeech(input: { text: string; language: Language; gender: VoiceGender | null }): Promise<SpeechResult> {
-  const voice = await resolveVoice(input.language, input.gender);
+// the Admin page), so learners still hear the words. The answer's `slow` says whether the audio itself is slow: the
+// OpenAI voices aren't, so the page plays those slower.
+export async function synthesizeSpeech(input: { text: string; language: Language; gender: VoiceGender | null; slow?: boolean }): Promise<SpeechResult> {
+  const voice = await resolveVoice(input.language, input.gender, input.slow);
   if (voice.provider === 'openai') {
-    return { audio: await speak(voice, input.language, input.text), provider: 'openai', fellBack: false };
+    return { audio: await speak(voice, input.language, input.text), provider: 'openai', fellBack: false, slow: false };
   }
+  const slow = voice.speed < 1;
   const fallback = (problem: string): ResolvedVoice => ({
     provider: 'openai',
     voice: OPENAI_DEFAULT_VOICES[voice.gender],
@@ -122,15 +124,15 @@ export async function synthesizeSpeech(input: { text: string; language: Language
   });
   // Already made by this voice: no need to try it
   const cached = fromCache(speechCacheKey(voice, input.language, input.text));
-  if (cached) return { audio: cached, provider: 'elevenlabs', fellBack: false };
+  if (cached) return { audio: cached, provider: 'elevenlabs', fellBack: false, slow };
   if ((restingVoices.get(voice.voiceId) ?? 0) > Date.now()) {
     const problem = `${input.language}: ElevenLabs ${voice.gender} voice ${voice.voiceId} failed recently`;
-    return { audio: await speak(fallback(problem), input.language, input.text), provider: 'openai', fellBack: true };
+    return { audio: await speak(fallback(problem), input.language, input.text), provider: 'openai', fellBack: true, slow: false };
   }
   try {
     const audio = await speak(voice, input.language, input.text);
     restingVoices.delete(voice.voiceId);
-    return { audio, provider: 'elevenlabs', fellBack: false };
+    return { audio, provider: 'elevenlabs', fellBack: false, slow };
   } catch (error) {
     // The emergency stop is not a voice problem: nothing else may run either
     if (!(error instanceof ElevenLabsError)) throw error;
@@ -138,7 +140,7 @@ export async function synthesizeSpeech(input: { text: string; language: Language
     const problem = `${input.language}: ElevenLabs ${voice.gender} voice ${voice.voiceId} failed (${error.message})`;
     console.error(`Voice ${error.configProblem ? 'configuration problem' : 'outage'}: ${problem}. Using OpenAI instead.`);
     reportVoiceProblem(input.language, problem);
-    return { audio: await speak(fallback(problem), input.language, input.text), provider: 'openai', fellBack: true };
+    return { audio: await speak(fallback(problem), input.language, input.text), provider: 'openai', fellBack: true, slow: false };
   }
 }
 
@@ -150,6 +152,7 @@ export async function elevenLabsSample(input: { text: string; voiceId: string; m
     voiceId: input.voiceId,
     model: input.model,
     languageCode: input.languageCode,
+    speed: 1,
     gender: 'male',
     source: 'database',
   };

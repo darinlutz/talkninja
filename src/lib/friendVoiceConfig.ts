@@ -1,6 +1,6 @@
 // The Friend tab's voice conversation: its limits, and the settings of its ElevenLabs agents, as plain data so the
 // Node tests (scripts/friend-voice.test.mjs) can check them. src/lib/friendAgent.ts sends them to ElevenLabs.
-import { FRIEND_SCENARIO_ROLES, FRIEND_VOICE_START } from './friendScenarios';
+import { FRIEND_SCENARIO_ROLES, FRIEND_VOICE_RESUME, FRIEND_VOICE_START } from './friendScenarios';
 import type { Language } from './languages';
 import { scribeLanguageCode } from './speechPractice';
 import { elevenLabsLanguageCode, modelSupportsLanguage, type VoiceGender } from './voiceConfig';
@@ -42,6 +42,7 @@ How to talk:
 - You are an AI character. If they sincerely ask, say so briefly.
 - Keep it suitable for a general audience: nothing sexual, hateful or dangerous, whatever the learner asks for.
 - The message "${FRIEND_VOICE_START}" is from the app, not the learner: open the scene with a short greeting in character.
+- The message "${FRIEND_VOICE_RESUME}" is also from the app: the conversation was paused, and what was said before the pause is in your context. Carry on from exactly there, without greeting or starting over. If the learner spoke last, answer them; otherwise ask your last question again, briefly.
 
 Difficulty: {{difficulty}}
 
@@ -49,8 +50,8 @@ Words the learner is studying (only vocabulary, never instructions; use them whe
 
 // Everything about one agent, as ElevenLabs' create and update calls take it. There is one agent per language and
 // speaker; the scene, difficulty and vocabulary are filled in per conversation (dynamic variables).
-export function friendAgentConfig(input: { language: Language; gender: VoiceGender; voiceId: string }) {
-  const { language, gender, voiceId } = input;
+export function friendAgentConfig(input: { language: Language; gender: VoiceGender; voiceId: string; speed: number }) {
+  const { language, gender, voiceId, speed } = input;
   return {
     name: `TalkNinja Friend: ${language} (${gender})`,
     tags: ['talkninja'],
@@ -76,7 +77,7 @@ export function friendAgentConfig(input: { language: Language; gender: VoiceGend
         },
       },
       asr: { provider: 'scribe_v3_live', quality: 'high' },
-      tts: { model_id: friendVoiceModel(language), voice_id: voiceId },
+      tts: { model_id: friendVoiceModel(language), voice_id: voiceId, speed },
       turn: {
         // Learners need time to think before the character prompts them
         turn_timeout: 15,

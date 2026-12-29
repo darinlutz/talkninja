@@ -5,15 +5,17 @@ import { useRouter } from 'next/navigation';
 import type { Language } from '@/lib/translate';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import ColoredSegments from '@/components/ColoredSegments';
+import SpeakButtons from '@/components/SpeakButtons';
 import {
   DIFFICULTY_LEVELS,
   difficultyOptionLabel,
-  FEMALE_VOICE,
-  MALE_VOICE,
+  FEMALE_SLOW_VOICE,
+  MALE_SLOW_VOICE,
   playChime,
   PASSING_SCORE,
   playError,
   speakText,
+  type Speaker,
   TEST_LENGTH,
 } from '@/lib/languageTestClient';
 import type { ProgressMap } from '@/lib/languageTestClient';
@@ -23,7 +25,6 @@ import TestScore from '@/components/TestScore';
 import ProgressUpdate from '@/components/ProgressUpdate';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 
-type SpeakStatus = 'idle' | 'loading' | 'error';
 
 
 type Choice = { text: string; correct: boolean };
@@ -70,8 +71,8 @@ export default function ReadingTest({
   const [solved, setSolved] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [speakStatus, setSpeakStatus] = useState<SpeakStatus>('idle');
-  const [speakFemaleStatus, setSpeakFemaleStatus] = useState<SpeakStatus>('idle');
+  // The speaker button whose audio is loading
+  const [speaking, setSpeaking] = useState<Speaker | null>(null);
   // Questions shown so far in this test
   const [count, setCount] = useState(0);
   // Questions answered correctly on the first click
@@ -81,21 +82,18 @@ export default function ReadingTest({
   // Recent sentences, so the same one doesn't keep coming up. Resets on reload.
   const recentSentences = useRef<string[]>([]);
 
-  const speak = async (text: string, voice: string, setSpeak: (s: SpeakStatus) => void) => {
+  const speak = async (text: string, voice: Speaker) => {
     if (!text.trim()) return;
 
-    setSpeak('loading');
+    setSpeaking(voice);
     try {
       await speakText(text, voice, learnLanguage);
-      setSpeak('idle');
     } catch (error) {
-      setSpeak('error');
       setMessage(error instanceof Error ? error.message : 'Failed to play audio. Please try again.');
+    } finally {
+      setSpeaking((current) => (current === voice ? null : current));
     }
   };
-
-  const handleSpeak = () => speak(sentence, MALE_VOICE, setSpeakStatus);
-  const handleSpeakFemale = () => speak(sentence, FEMALE_VOICE, setSpeakFemaleStatus);
 
   // Loads a new question; returns whether it succeeded
   const loadQuestion = async (): Promise<boolean> => {
@@ -136,7 +134,7 @@ export default function ReadingTest({
       setSolved(false);
       setStatus('idle');
 
-      speak(data.sentence, MALE_VOICE, setSpeakStatus);
+      speak(data.sentence, MALE_SLOW_VOICE);
       return true;
     } catch (error) {
       setStatus('error');
@@ -197,7 +195,7 @@ export default function ReadingTest({
       setSolved(true);
       if (wrongPicks.length === 0 && testInProgress) setCorrectCount((n) => n + 1);
       playChime();
-      speak(sentence, FEMALE_VOICE, setSpeakFemaleStatus);
+      speak(sentence, FEMALE_SLOW_VOICE);
     } else {
       setWrongPicks((prev) => (prev.includes(index) ? prev : [...prev, index]));
       playError();
@@ -246,36 +244,12 @@ export default function ReadingTest({
               className="flex-1 px-4 py-3 bg-white border border-slate-300 rounded-lg text-dark-blue placeholder-slate-400 focus:outline-none focus:border-powder-600 focus:ring-1 focus:ring-powder-500 transition-colors resize-none text-[2rem]"
             />
           )}
-          <div className="flex flex-row sm:flex-col gap-3 flex-shrink-0 sm:self-start">
-            <button
-              type="button"
-              onClick={handleSpeak}
-              disabled={!sentence.trim() || speakStatus === 'loading'}
-              aria-label="Speak"
-              title="Speak"
-              className="px-4 py-2 bg-gradient-to-r from-powder-500 to-powder-600 text-white font-bold rounded-lg hover:shadow-lg hover:shadow-powder-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 disabled:hover:scale-100"
-            >
-              {speakStatus === 'loading' ? (
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-              ) : (
-                <span aria-hidden="true">🔊 ♂</span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleSpeakFemale}
-              disabled={!sentence.trim() || speakFemaleStatus === 'loading'}
-              aria-label="Speak (female voice)"
-              title="Speak (female voice)"
-              className="px-4 py-2 bg-gradient-to-r from-powder-500 to-powder-600 text-white font-bold rounded-lg hover:shadow-lg hover:shadow-powder-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 disabled:hover:scale-100"
-            >
-              {speakFemaleStatus === 'loading' ? (
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span>
-              ) : (
-                <span aria-hidden="true">🔊 ♀</span>
-              )}
-            </button>
-          </div>
+          <SpeakButtons
+            onSpeak={(voice) => speak(sentence, voice)}
+            speaking={speaking}
+            disabled={!sentence.trim()}
+            className="px-4 py-2 bg-gradient-to-r from-powder-500 to-powder-600 text-white font-bold rounded-lg hover:shadow-lg hover:shadow-powder-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 disabled:hover:scale-100"
+          />
         </div>
       </div>
 

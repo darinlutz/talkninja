@@ -16,6 +16,8 @@ export const FRIEND_SCENARIO_LABELS: Record<FriendScenario, string> = {
 
 // Sent by the page once a voice conversation connects, so the character speaks first; never shown
 export const FRIEND_VOICE_START = '[start]';
+// The same, when a paused conversation carries on
+export const FRIEND_VOICE_RESUME = '[resume]';
 
 // Who the AI plays and what the conversation is about
 export const FRIEND_SCENARIO_ROLES: Record<FriendScenario, string> = {

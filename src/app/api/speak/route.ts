@@ -8,11 +8,12 @@ import { DEFAULT_LEARN_LANGUAGE, isLanguage } from '@/lib/languages';
 import { requestedGender } from '@/lib/voiceConfig';
 import { SpeechError, synthesizeSpeech } from '@/lib/speech';
 
-// Text to speech for every tab. Body: { text, language, gender }. language is the language of the text (on the
+// Text to speech for every tab. Body: { text, language, gender, slow }. language is the language of the text (on the
 // learning tabs, the one being learned; without it, the account's saved "want to learn" language); gender is 'male'
 // or 'female' (older pages send voice: 'alloy' | 'nova'). The voice is chosen on the server (src/lib/voiceSettings.ts):
 // Vietnamese gets its Southern male and female ElevenLabs voices, other languages the default voices. Voice IDs and
-// keys never reach the browser; X-Voice-Provider says only which service spoke.
+// keys never reach the browser; X-Voice-Provider says only which service spoke. slow: true asks for the language's
+// slow voice; X-Voice-Slow says whether the audio is slow already (the page slows it down itself when it isn't).
 export async function POST(request: Request) {
   // Paid subscribers and Admins only (see practiceAccess.ts)
   const access = await checkPracticeAccess();
@@ -45,13 +46,14 @@ export async function POST(request: Request) {
     if (limit.response) return limit.response;
 
     await assertAiServicesOn();
-    const result = await limit.track(() => synthesizeSpeech({ text, language, gender }));
+    const result = await limit.track(() => synthesizeSpeech({ text, language, gender, slow: body.slow === true }));
 
     return new NextResponse(new Uint8Array(result.audio), {
       status: 200,
       headers: {
         'Content-Type': 'audio/mpeg',
         'X-Voice-Provider': result.provider,
+        'X-Voice-Slow': String(result.slow),
         'Cache-Control': 'private, no-store',
       },
     });

@@ -53,7 +53,8 @@ async function savedSettings(): Promise<Map<string, SavedVoiceSettings>> {
 
 // The voice for text in `language` spoken by `gender` (null: the language's default speaker). The language is that
 // of the text, which on the learning tabs is the language being learned. Logs the choice (never the API key).
-export async function resolveVoice(language: Language, gender: VoiceGender | null): Promise<ResolvedVoice> {
+// slow: the language's slow voice, or its usual one speaking slowly.
+export async function resolveVoice(language: Language, gender: VoiceGender | null, slow = false): Promise<ResolvedVoice> {
   let saved: SavedVoiceSettings | null = null;
   try {
     saved = (await savedSettings()).get(language) ?? null;
@@ -61,9 +62,9 @@ export async function resolveVoice(language: Language, gender: VoiceGender | nul
     // The environment variables still give the voices; the database being unreadable mustn't silence the site
     console.error('Voice settings could not be read; using the environment variables:', error);
   }
-  const voice = chooseVoice({ language, gender, saved, env: process.env, elevenLabsKeySet: Boolean(elevenLabsApiKey()) });
+  const voice = chooseVoice({ language, gender, slow, saved, env: process.env, elevenLabsKeySet: Boolean(elevenLabsApiKey()) });
   if (voice.provider === 'elevenlabs') {
-    console.log(`Voice: ${language} ${gender ?? 'default'} -> ElevenLabs ${voice.gender} voice ${voice.voiceId} (${voice.source}, ${voice.model})`);
+    console.log(`Voice: ${language} ${gender ?? 'default'} -> ElevenLabs ${voice.gender} voice ${voice.voiceId} (${voice.source}, ${voice.model}, speed ${voice.speed})`);
   } else {
     if (voice.problem) {
       console.error(`Voice configuration problem: ${voice.problem}. Using OpenAI ${voice.voice}.`);

@@ -28,6 +28,8 @@ export async function elevenLabsSpeech(input: {
   voiceId: string;
   model: string;
   languageCode: string;
+  // 1 is the voice's own speed
+  speed: number;
 }): Promise<Buffer> {
   await assertAiServicesOn();
   const key = elevenLabsApiKey();
@@ -38,7 +40,12 @@ export async function elevenLabsSpeech(input: {
     response = await fetch(`${API_URL}/${encodeURIComponent(input.voiceId)}?output_format=${OUTPUT_FORMAT}`, {
       method: 'POST',
       headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text: input.text, model_id: input.model, language_code: input.languageCode }),
+      body: JSON.stringify({
+        text: input.text,
+        model_id: input.model,
+        language_code: input.languageCode,
+        ...(input.speed === 1 ? {} : { voice_settings: { speed: input.speed } }),
+      }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {

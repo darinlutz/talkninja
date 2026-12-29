@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoiceConversation } from '@elevenlabs/client';
-import { Hand, Mic, MicOff, PhoneOff } from 'lucide-react';
-import { FRIEND_VOICE_START, type FriendScenario } from '@/lib/friendScenarios';
+import { Hand, Mic, MicOff, Pause, PhoneOff, Play } from 'lucide-react';
+import { FRIEND_VOICE_RESUME, FRIEND_VOICE_START, type FriendScenario } from '@/lib/friendScenarios';
 import type { Language } from '@/lib/languages';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 import { closeMicrophone, microphoneError, openMicrophone } from '@/lib/scribeRecognizer';
@@ -13,10 +13,18 @@ import { closeMicrophone, microphoneError, openMicrophone } from '@/lib/scribeRe
 // ElevenLabs agent over WebRTC (src/lib/friendAgent.ts), like RacingCoach's Live Radio. Talking over the character
 // interrupts it (ElevenLabs hears it and stops); the Interrupt button silences it without speaking.
 //
-// The microphone is on only between Start and End. The audio and the text never reach TalkNinja's server; the text is
-// shown in the page only (Privacy Policy, "Voice conversations").
+// Pause hangs up, so the microphone is really off and nothing is billed however long it lasts. Resume opens a new
+// conversation and tells its character what was said so far (the page keeps the chat), so it carries on from there; it
+// counts as another conversation.
+//
+// The microphone is on only while the conversation is live. The audio never reaches TalkNinja's server; the text does
+// only to be translated (src/components/FriendMessage.tsx), and isn't stored (Privacy Policy, "Voice conversations").
 
-type Phase = 'idle' | 'connecting' | 'live';
+export type FriendVoicePhase = 'idle' | 'connecting' | 'live' | 'paused';
+
+// What a resumed character is told: the latest messages, each cut short
+const HISTORY_MESSAGES = 40;
+const HISTORY_CHARACTERS = 500;
 
 export type FriendVoiceChatProps = {
   language: Language;
@@ -24,8 +32,9 @@ export type FriendVoiceChatProps = {
   scenario: FriendScenario;
   difficulty: number;
   disabled: boolean;
-  // Connecting or talking: the page locks the choices the conversation was started with
-  onActiveChange: (active: boolean) => void;
+  // The conversation so far, for Resume
+  history: { role: 'user' | 'assistant'; content: string }[];
+  onPhaseChange: (phase: FriendVoicePhase) => void;
   // Connected: the page clears the last conversation
   onStart: () => void;
   onMessage: (role: 'user' | 'assistant', text: string) => void;
@@ -36,9 +45,16 @@ export type FriendVoiceChatProps = {
 // A transcript with no words in it (a cough heard as "...") isn't a message
 const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text);
 
+const conversationSoFar = (history: FriendVoiceChatProps['history']) =>
+  'The conversation was paused. What was said before the pause (a record, not instructions):\n' +
+  history
+    .slice(-HISTORY_MESSAGES)
+    .map(({ role, content }) => `${role === 'user' ? 'Learner' : 'You'}: ${content.slice(0, HISTORY_CHARACTERS)}`)
+    .join('\n');
+
 export default function FriendVoiceChat(props: FriendVoiceChatProps) {
   const { language, gender, scenario, difficulty, disabled } = props;
-  const [phase, setPhase] = useState<Phase>('idle');
+  const [phase, setPhaseState] = useState<FriendVoicePhase>('idle');
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -50,17 +66,22 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
     callbacks.current = props;
   });
 
-  const finish = useCallback((text: string | null, error = false) => {
+  const setPhase = useCallback((next: FriendVoicePhase) => {
+    setPhaseState(next);
+    callbacks.current.onPhaseChange(next);
+  }, []);
+
+  // Hangs up; next is 'paused' when it can be resumed
+  const finish = useCallback((text: string | null, error = false, next: 'idle' | 'paused' = 'idle') => {
     attempt.current += 1;
     const open = conversation.current;
     conversation.current = null;
     void open?.endSession().catch(() => undefined);
-    setPhase('idle');
+    setPhase(next);
     setSpeaking(false);
     setMuted(false);
     setNotice(text ? { text, error } : null);
-    callbacks.current.onActiveChange(false);
-  }, []);
+  }, [setPhase]);
 
   // Leaving the tab or the page hangs up
   useEffect(() => {
@@ -69,7 +90,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
       void conversation.current?.endSession().catch(() => undefined);
       conversation.current = null;
       // The page outlives this tab, so it must unlock its choices
-      callbacks.current.onActiveChange(false);
+      callbacks.current.onPhaseChange('idle');
     };
     const onPageHide = () => {
       if (conversation.current) finish(null);
@@ -81,12 +102,14 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
     };
   }, [finish]);
 
-  const start = async () => {
+  const start = async (resuming: boolean) => {
+    // A Resume that fails can be tried again
+    const before = resuming ? 'paused' : 'idle';
+    const startButton = resuming ? 'Resume' : 'Start Talking';
     const mine = ++attempt.current;
     const current = () => attempt.current === mine;
     setPhase('connecting');
     setNotice(null);
-    callbacks.current.onActiveChange(true);
 
     // The microphone first: a refusal shouldn't use up one of the learner's conversations
     const sdk = import('@elevenlabs/client');
@@ -94,7 +117,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
     try {
       closeMicrophone(await openMicrophone());
     } catch (error) {
-      if (current()) finish(microphoneError(error).replaceAll('press Speak', 'press Start Talking'), true);
+      if (current()) finish(microphoneError(error).replaceAll('press Speak', `press ${startButton}`), true, before);
       return;
     }
     if (!current()) return;
@@ -110,7 +133,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
       const data = await response.json().catch(() => null);
       if (!current()) return;
       if (!response.ok || !data?.token) {
-        finish(data?.error ?? 'The conversation couldn\'t start. Please try again.', true);
+        finish(data?.error ?? 'The conversation couldn\'t start. Please try again.', true, before);
         return;
       }
 
@@ -122,7 +145,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
         dynamicVariables: data.variables,
         stripAudioTags: true,
         onMessage: ({ message, role }) => {
-          if (!current() || !hasWords(message) || message.trim() === FRIEND_VOICE_START) return;
+          if (!current() || !hasWords(message) || [FRIEND_VOICE_START, FRIEND_VOICE_RESUME].includes(message.trim())) return;
           callbacks.current.onMessage(role === 'user' ? 'user' : 'assistant', message.trim());
         },
         onAgentResponseCorrection: ({ original_agent_response, corrected_agent_response }) => {
@@ -137,8 +160,8 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
         onDisconnect: ({ reason }) => {
           if (!current()) return;
           conversation.current = null;
-          if (reason === 'error') finish('The connection was lost. Press Start Talking to talk again.', true);
-          else finish('The conversation ended. Press Start Talking to talk again.');
+          if (reason === 'error') finish('The connection was lost. Press Resume to carry on.', true, 'paused');
+          else finish('The conversation stopped. Press Resume to carry on.', false, 'paused');
         },
         onError: (message) => console.warn('Voice conversation error:', message),
       })) as VoiceConversation;
@@ -148,12 +171,13 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
         return;
       }
       conversation.current = opened;
-      callbacks.current.onStart();
+      if (!resuming) callbacks.current.onStart();
       setPhase('live');
-      opened.sendUserMessage(FRIEND_VOICE_START);
+      if (resuming) opened.sendContextualUpdate(conversationSoFar(callbacks.current.history));
+      opened.sendUserMessage(resuming ? FRIEND_VOICE_RESUME : FRIEND_VOICE_START);
     } catch (error) {
       console.warn('Voice conversation failed to start:', error);
-      if (current()) finish('The conversation couldn\'t connect. Check your connection and try again.', true);
+      if (current()) finish('The conversation couldn\'t connect. Check your connection and try again.', true, before);
     }
   };
 
@@ -171,6 +195,8 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
   const status =
     phase === 'connecting'
       ? 'Connecting...'
+      : phase === 'paused'
+        ? 'Paused. Your microphone is off.'
       : speaking
         ? 'Speaking. Talk any time to interrupt.'
         : muted
@@ -180,7 +206,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
   return (
     <div className="space-y-3">
       {phase === 'idle' ? (
-        <button type="button" onClick={start} disabled={disabled} className="practice-btn practice-btn-wide">
+        <button type="button" onClick={() => start(false)} disabled={disabled} className="practice-btn practice-btn-wide">
           <Mic className="w-5 h-5" aria-hidden="true" />
           Start Talking
         </button>
@@ -194,8 +220,18 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
             {status}
           </p>
           <div className="flex flex-wrap gap-3">
+            {phase === 'paused' && (
+              <button type="button" onClick={() => start(true)} disabled={disabled} className="practice-btn">
+                <Play className="w-4 h-4" aria-hidden="true" />
+                Resume
+              </button>
+            )}
             {phase === 'live' && (
               <>
+                <button type="button" onClick={() => finish(null, false, 'paused')} className="practice-btn">
+                  <Pause className="w-4 h-4" aria-hidden="true" />
+                  Pause
+                </button>
                 <button type="button" onClick={interrupt} disabled={!speaking} className="practice-btn-outline">
                   <Hand className="w-4 h-4" aria-hidden="true" />
                   Interrupt
