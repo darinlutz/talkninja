@@ -35,6 +35,7 @@ export const EXPORTED_TABLES = [
   'CancellationReason',
   'AiUsage',
   'AIRequestLogs',
+  'AvatarSessions',
   'PolicyAcceptances',
   'CookieConsents',
   'RateLimitOverrides',
@@ -105,6 +106,15 @@ export async function buildPersonalDataExport(client: Queryable, userId: number,
              input_tokens, output_tokens, latency_ms, cost_usd FROM "AIRequestLogs" WHERE user_id = $1 ORDER BY created_at`
         )
       : [],
+    // Live characters in the AI Friend's voice conversations (src/lib/avatars/schema.ts); never audio, video or words
+    liveCharacterSessions: (await client.query(`SELECT to_regclass('"AvatarSessions"') AS t`)).rows[0]?.t
+      ? await q(
+          `SELECT id, character_key, scenario, language, tier, provider, conversation_id, status, started_at, live_at, ended_at, end_reason,
+             voice_fallback, init_ms, response_ms, replies, interruptions, estimated_cost_usd FROM "AvatarSessions" WHERE user_id = $1 ORDER BY started_at`
+        )
+      : [],
+    visualConversations:
+      (await q(`SELECT to_jsonb(u)->'visual_conversations' AS enabled FROM "Users" u WHERE id = $1`))[0]?.enabled ?? null,
     policyAcceptances: await q(
       'SELECT policy, version, source, accepted_at FROM "PolicyAcceptances" WHERE user_id = $1 ORDER BY accepted_at, policy'
     ),

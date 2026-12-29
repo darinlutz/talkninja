@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { ACCOUNT_STATUS } from './accountStatus';
 import { transaction } from './db';
+import { clearAvatarSessions } from './avatars/store';
 import { deleteAccountRows, type Queryable } from './deletionLedger';
 import { emailSiteUrl, renderEmail, sendUserEmail } from './emailLayout';
 import { ensureUserSchema, type User } from './users';
@@ -32,6 +33,9 @@ export async function deleteAccount(user: User): Promise<DeletionOutcome> {
       if ((error as { code?: string }).code !== 'resource_missing') throw error;
     }
   }
+
+  // A live character still running, or not yet cleared at Runway, is ended while its record exists. Never throws
+  await clearAvatarSessions(user.id);
 
   const entry = await transaction(async (client) => {
     const result = await deleteAccountRows(client as unknown as Queryable, user.id);

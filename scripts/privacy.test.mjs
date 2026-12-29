@@ -185,6 +185,15 @@ describe('legal documents', () => {
     assert.equal(MINIMUM_AGE, 18);
   });
 
+  test('Runway and LiveKit are disclosed, and the character gets the AI Friend’s voice, never the learner’s', () => {
+    for (const name of ['Runway', 'LiveKit']) assert.ok(SERVICE_PROVIDERS.some((p) => p.name === name), name);
+    assert.ok(docText(privacyPolicy).includes('Visual Conversations'));
+    assert.ok(docText(privacyPolicy).includes('never your voice'));
+    for (const { file, text } of FILES.filter(({ file }) => file.includes('/avatars/'))) {
+      assert.ok(!/getUserMedia|openMicrophone\(|MediaRecorder|localStorage|indexedDB/.test(text), file);
+    }
+  });
+
   test('ElevenLabs is disclosed because it is used; the microphone is used only by Speak practice and voice conversations, as disclosed; DeepSeek is not used', () => {
     // src/lib/elevenLabs.ts sends text to speak to ElevenLabs, so the Privacy Policy must name it
     assert.ok(FILES.some(({ text }) => text.includes('api.elevenlabs.io')));
@@ -343,7 +352,7 @@ describe('privacy routes and schema (source guards)', () => {
   });
 
   test('every table that belongs to a user is exported (or excluded with a reason) and deletes with the account', () => {
-    const schema = read('src/lib/users.ts') + read('src/lib/privacyDb.ts') + read('src/lib/aiGateway/schema.ts');
+    const schema = read('src/lib/users.ts') + read('src/lib/privacyDb.ts') + read('src/lib/aiGateway/schema.ts') + read('src/lib/avatars/schema.ts');
     const tables = [...schema.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)" \(([\s\S]*?)\n\s*\)`/g)];
     const referencing = tables.filter(([, , body]) => body.includes('REFERENCES "Users"'));
     assert.ok(referencing.length >= 8);

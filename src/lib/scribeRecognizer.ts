@@ -125,18 +125,10 @@ const FINAL_TRANSCRIPT_TIMEOUT_MS = 3_000;
 // Audio kept while the session opens (12 s); anything older is dropped
 const MAX_PENDING_CHUNKS = 120;
 
-// Starts capturing `stream` (from openMicrophone) straight away, resampled to `sampleRate`, and keeps it until
-// connect() opens the Scribe session, so the learner can start speaking while the session is still being set up.
-// `context` is an AudioContext created during the click on Speak, so the browser lets it run.
-export async function startScribe(input: {
-  sampleRate: number;
-  context: AudioContext;
-  stream: MediaStream;
-  handlers: ScribeHandlers;
-}): Promise<ScribeRecognizer> {
-  const { sampleRate, context, stream, handlers } = input;
-  if (context.sampleRate < sampleRate || !context.audioWorklet) throw new Error('unsupported');
-
+// Reads `stream` as 16-bit PCM at `sampleRate`, `chunk` samples at a time, through node.port. Also used for the AI
+// Friend's own voice on its way to a live character (src/lib/avatars/agentAudio.ts).
+export async function openPcmTap(input: { context: AudioContext; stream: MediaStream; sampleRate: number; chunk: number }) {
+  const { context, stream, sampleRate, chunk } = input;
   const moduleUrl = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
   try {
     await context.audioWorklet.addModule(moduleUrl);
@@ -150,7 +142,7 @@ export async function startScribe(input: {
     numberOfInputs: 1,
     numberOfOutputs: 1,
     outputChannelCount: [1],
-    processorOptions: { targetRate: sampleRate, chunk: CHUNK_SAMPLES },
+    processorOptions: { targetRate: sampleRate, chunk },
   });
   // Before going down to 16 kHz, everything above ~7 kHz is filtered out (a 4th-order Butterworth low-pass: two
   // biquads, whose Q is in dB). Without it, the hiss of "s", "sh" and "ch" folds back into the speech band as noise.
@@ -170,6 +162,36 @@ export async function startScribe(input: {
   let chain: AudioNode = source;
   for (const filter of filters) chain = chain.connect(filter);
   chain.connect(node).connect(mute).connect(context.destination);
+  return {
+    node,
+    disconnect() {
+      node.port.onmessage = null;
+      try {
+        source.disconnect();
+        for (const filter of filters) filter.disconnect();
+        node.disconnect();
+        mute.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    },
+  };
+}
+
+// Starts capturing `stream` (from openMicrophone) straight away, resampled to `sampleRate`, and keeps it until
+// connect() opens the Scribe session, so the learner can start speaking while the session is still being set up.
+// `context` is an AudioContext created during the click on Speak, so the browser lets it run.
+export async function startScribe(input: {
+  sampleRate: number;
+  context: AudioContext;
+  stream: MediaStream;
+  handlers: ScribeHandlers;
+}): Promise<ScribeRecognizer> {
+  const { sampleRate, context, stream, handlers } = input;
+  if (context.sampleRate < sampleRate || !context.audioWorklet) throw new Error('unsupported');
+
+  const tap = await openPcmTap({ context, stream, sampleRate, chunk: CHUNK_SAMPLES });
+  const { node } = tap;
 
   let socket: WebSocket | null = null;
   // Audio from before the session started is kept and sent once it has, so the first word isn't lost
@@ -202,15 +224,7 @@ export async function startScribe(input: {
     if (closed) return;
     closed = true;
     window.clearTimeout(connectTimer);
-    node.port.onmessage = null;
-    try {
-      source.disconnect();
-      for (const filter of filters) filter.disconnect();
-      node.disconnect();
-      mute.disconnect();
-    } catch {
-      // Already disconnected
-    }
+    tap.disconnect();
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close();
     resolveFinal?.();
   };

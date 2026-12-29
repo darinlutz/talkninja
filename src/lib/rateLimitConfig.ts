@@ -10,6 +10,7 @@ export const RATE_LIMITED_FEATURES = [
   'uiTranslate',
   'friendChat',
   'friendVoice',
+  'liveCharacter',
   'grammarCheck',
   'wordAlignment',
   'practiceSentence',
@@ -31,6 +32,7 @@ export const RATE_LIMITED_FEATURE_LABELS: Record<RateLimitedFeature, string> = {
   uiTranslate: 'Page translation (/api/ui-translate)',
   friendChat: 'AI Friend (/api/friend)',
   friendVoice: 'AI Friend voice conversation (/api/friend/voice)',
+  liveCharacter: 'AI Friend live character video (/api/avatars/session)',
   grammarCheck: 'AI Friend grammar check (/api/friend/check)',
   wordAlignment: 'Word alignment (/api/language/align)',
   practiceSentence: 'Practice sentence (/api/language)',
@@ -169,6 +171,7 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     friendChat: 1,
     // One conversation of up to 10 minutes
     friendVoice: 10,
+    liveCharacter: 10,
     grammarCheck: 1,
     wordAlignment: 1,
     practiceSentence: 1,

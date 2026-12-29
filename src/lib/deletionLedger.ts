@@ -9,7 +9,7 @@
 //      their own retention period ends.
 //   3. Deletes the "Users" row. Every table that belongs to the user references it ON DELETE CASCADE ("Sessions",
 //      "PasswordResets", "EmailVerifications", "UserLanguageProgress", "LanguageActivity", "CustomAgentInstructions",
-//      "RateLimitOverrides", "PolicyAcceptances"), so those rows go with it. "CookieConsents" and
+//      "RateLimitOverrides", "PolicyAcceptances", "AvatarSessions"), so those rows go with it. "CookieConsents" and
 //      "CancellationReason" are ON DELETE SET NULL: kept as evidence and for statistics, purged by the retention job.
 // Admin accounts are never deleted (there must always be an Admin): the delete matches no row and the transaction
 // is rolled back.

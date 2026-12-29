@@ -12,7 +12,8 @@ import AiFeatureRouting from './AiFeatureRouting';
 import AiModelConfiguration from './AiModelConfiguration';
 import AiOverview from './AiOverview';
 import AiServerMonitor from './AiServerMonitor';
-import { useJson } from './aiUi';
+import LiveCharacters, { type LiveCharactersData } from './LiveCharacters';
+import { usd, useJson } from './aiUi';
 
 // The Admin page's AI Management tab (docs/ai-gateway.md): every LLM call in TalkNinja goes through the AI Gateway,
 // and this is where it's run from. The configuration is loaded once and shared; the server status is polled every
@@ -38,6 +39,7 @@ const SECTIONS = [
   ['config', 'Model Configuration'],
   ['monitor', 'Local AI Server'],
   ['features', 'Feature Routing'],
+  ['characters', 'Live Characters'],
   ['log', 'Activity Log'],
   ['costs', 'Cost Analysis'],
 ] as const;
@@ -47,6 +49,8 @@ export default function AiManagement() {
   const [section, setSection] = useState<Section>('overview');
   const config = useJson<ConfigSnapshot>('/api/admin/ai-gateway/config');
   const status = useJson<GatewayStatus>('/api/admin/ai-gateway/status', 5_000);
+  const characters = useJson<LiveCharactersData>('/api/admin/avatars?range=today', 60_000);
+  const spend = characters.data?.spend;
 
   return (
     <div className="space-y-5">
@@ -84,15 +88,24 @@ export default function AiManagement() {
 
       {config.error && <p className="text-sm text-red-700">{config.error}</p>}
 
+      {spend && spend.totalUsd >= spend.limits.alertUsd && (
+        <p role="alert" className="p-3 rounded-lg text-sm bg-amber-50 border border-amber-200 text-amber-900">
+          {spend.totalUsd >= spend.limits.ceilingUsd
+            ? `Paid AI reached the daily ceiling (${usd(spend.totalUsd)} of ${usd(spend.limits.ceilingUsd)}). Live characters are off until midnight UTC; conversations carry on by voice.`
+            : `Paid AI passed today's alert: ${usd(spend.totalUsd)} spent (alert ${usd(spend.limits.alertUsd)}). Live characters stop at ${usd(spend.limits.ceilingUsd)}.`}
+        </p>
+      )}
+
       {section === 'overview' && <AiOverview />}
       {section === 'config' && config.data && (
         <AiModelConfiguration config={config.data} onSaved={config.setData} status={status.data} reloadStatus={status.reload} />
       )}
       {section === 'monitor' && <AiServerMonitor status={status.data} error={status.error} reload={status.reload} config={config.data} />}
       {section === 'features' && config.data && <AiFeatureRouting config={config.data} onSaved={config.setData} />}
-      {section === 'log' && <AiActivityLog />}
+      {section === 'characters' && <LiveCharacters />}
+      {section === 'log' && <AiActivityLog spendEvents={characters.data?.report.spendEvents ?? []} />}
       {section === 'costs' && config.data && <AiCostAnalysis config={config.data} onSaved={config.setData} />}
-      {!config.data && !config.error && section !== 'overview' && section !== 'log' && section !== 'monitor' && <p className="text-sm text-slate-500">Loading…</p>}
+      {!config.data && !config.error && section !== 'overview' && section !== 'characters' && section !== 'log' && section !== 'monitor' && <p className="text-sm text-slate-500">Loading…</p>}
     </div>
   );
 }

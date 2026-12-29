@@ -65,6 +65,14 @@ export const RETENTION_STEPS: Step[] = [
         : 0,
   },
   {
+    // Created on first use too
+    name: 'avatarSessions',
+    run: async (c, now, d) =>
+      (await c.query(`SELECT to_regclass('"AvatarSessions"') AS t`)).rows[0]?.t
+        ? ((await c.query('DELETE FROM "AvatarSessions" WHERE started_at < $1 AND ended_at IS NOT NULL', [at(now, d.avatarSessions)])).rowCount ?? 0)
+        : 0,
+  },
+  {
     name: 'aiConfigAudit',
     run: async (c, now, d) =>
       (await c.query(`SELECT to_regclass('"AIConfigurationAuditLog"') AS t`)).rows[0]?.t

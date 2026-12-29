@@ -47,7 +47,7 @@ const EFFECTIVE = 'November 3, 2026';
 // The Terms were updated on their own (one plan, the Monthly Subscription)
 const TERMS_EFFECTIVE = 'November 16, 2026';
 // The Privacy Policy was updated on its own (ElevenLabs speech recognition for Speaking practice,
-// then our own AI server and Cloudflare, then the AI Friend's voice conversations, then their translation)
+// then our own AI server and Cloudflare, then the AI Friend's voice conversations, then their translation, then Visual Conversations)
 const PRIVACY_EFFECTIVE = 'December 29, 2026';
 
 const contactBlock: LegalBlock = {
@@ -264,6 +264,20 @@ export const SERVICE_PROVIDERS: { name: string; service: string; data: string; l
     policy: 'https://elevenlabs.io/privacy-policy',
   },
   {
+    name: 'Runway',
+    service: 'The live video of the character you talk to on the Friend tab (Visual Conversations)',
+    data: 'The AI Friend\'s spoken replies (audio), which it turns into video. Not your voice, your words, your picture, your name or your email address',
+    location: 'United States',
+    policy: 'https://runwayml.com/privacy-policy',
+  },
+  {
+    name: 'LiveKit',
+    service: 'The live connection that carries a character\'s video and voice',
+    data: 'The AI Friend\'s spoken replies and the character\'s video, while in transit, your IP address and connection details, and a random session name; no name or email address',
+    location: 'United States and LiveKit\'s global network',
+    policy: 'https://livekit.io/legal/privacy-policy',
+  },
+  {
     name: 'Anthropic',
     service: 'AI features, when we choose its models for a feature',
     data: 'The same as OpenAI, for the features that use it',
@@ -332,6 +346,7 @@ const retentionRows: string[][] = [
   ['What you type into AI features (practice answers, Friend conversations, Translator text)', 'Not stored by us. Kept by our AI providers as described in Section 5'],
   ['Speaking practice (your voice, the text of what you said, your score)', 'Not received or stored by us; your voice goes from your browser to ElevenLabs (or your browser\'s speech recognition service) to be turned into text, and the text and score stay in your browser'],
   ['Voice conversations with the AI Friend (your voice and what was said)', 'Not stored by us: we never receive the audio, and receive the text only to translate it (when translations are shown). The text stays in your browser until you leave the page. ElevenLabs is set not to record the audio and to delete the transcript (see "Voice conversations" in Section 1)'],
+  ['Visual Conversations session records (character, kind of chat, language, times, cost, errors)', `${days(RETENTION_RULES.avatarSessions.days)}, or until you delete your account. The video and audio are not recorded`],
   ['Spoken audio', 'Not saved by us; generated on request and sent to your browser. Recent audio is kept briefly in server memory to replay the same words, and is gone when the server restarts'],
   ['Payment and billing records', 'Kept by Stripe under its own legal obligations (for example, tax and accounting)'],
   ['Server logs', 'Kept by Render for its log retention period'],
@@ -393,6 +408,7 @@ export const privacyPolicy: LegalDocumentContent = {
             'When you press Start Talking on the Friend tab, your browser asks for permission to use your microphone and connects you directly to ElevenLabs. Your microphone stays on, and what you say is sent to ElevenLabs, until you press End, leave the page, or the conversation ends by itself (after about a minute of silence, or 10 minutes). Mute stops sending your voice, and Pause turns the microphone off and disconnects until you press Resume.',
             'ElevenLabs turns your speech into text, has an AI model from OpenAI or Anthropic write the reply, and speaks it. We also send it the kind of chat you chose, its difficulty and words from your vocabulary sheet and, when you press Resume, what was said before the pause. We do not send your name or email address; please do not say sensitive personal information.',
             'The audio does not pass through our servers. While translations are shown (as they are unless you hide them), the text of each message is sent to our servers and our AI providers to be translated and to match its words with the translation, like anything else you type. We do not store the audio or the text. We have set ElevenLabs not to record the audio and to delete the transcript rather than keep it. We record that you started a voice conversation (the time and your account, like other AI usage), not what was said. If you carry on by typing, that text is sent to our AI providers too.',
+            'Visual Conversations: when they are on, a video character speaks the AI Friend\'s replies. Your browser sends the AI Friend\'s spoken replies (never your voice) through LiveKit to Runway, which returns the video. Your camera is never used. We do not record the video or the audio, and we delete each session\'s record at Runway when it ends. We record that you had a session: when and how long, the character, the kind of chat, the language, your plan, how quickly it connected and replied, its cost and any error, but nothing that was said. You can turn this off at any time with Enable Visual Conversations on the Friend tab.',
           ],
         },
         { subheading: 'What we do not collect' },
@@ -443,7 +459,7 @@ export const privacyPolicy: LegalDocumentContent = {
             'Our own AI server: some AI requests are answered by open-weight AI models running on a computer that we (Clarivex, LLC) operate in the United States, instead of a cloud AI provider. The request reaches it encrypted through Cloudflare\'s network (a secure tunnel), which carries it but does not use it for any other purpose. The text is used only to produce the response and is not stored on that computer. If our server is unavailable, the request goes to a cloud provider instead.',
             'Text-to-speech: the text to be spoken is sent to OpenAI or, for languages with their own voices (currently Vietnamese), to ElevenLabs, which returns audio that plays in your browser. We do not save the audio; recent audio is kept briefly in our server\'s memory so the same words can play again, and is gone when the server restarts.',
             'Speech recognition: when you press Speak, your browser sends your voice directly to ElevenLabs, which returns the text of what you said (see "Speaking practice" in Section 1). It does not pass through our servers and we do not save it.',
-            'Voice conversations: when you press Start Talking, your browser sends your voice directly to ElevenLabs, which uses an OpenAI or Anthropic model to reply and speaks the reply (see "Voice conversations" in Section 1).',
+            'Voice conversations: when you press Start Talking, your browser sends your voice directly to ElevenLabs, which uses an OpenAI or Anthropic model to reply and speaks the reply (see "Voice conversations" in Section 1). With Visual Conversations on, the reply\'s audio also goes through LiveKit to Runway, which turns it into the character\'s video.',
             'Interface translation: if your "I speak" language is not English, the site\'s interface text (not your personal information) is sent to OpenAI for translation and cached in your browser.',
             'Monitoring: requests and responses may be recorded in LangSmith, a tool from LangChain, so we can investigate errors and quality problems.',
             'Training of AI models: OpenAI\'s and Anthropic\'s terms for their business APIs state that they do not use data sent through their APIs to train their models unless the customer opts in. We have not opted in. These providers may keep requests for a limited period (for example, to monitor for abuse) under their own terms. We have not arranged zero data retention with them.',

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { AI_FEATURE_LABELS, AI_FEATURE_VALUES, AI_MODELS, isAiFeature } from '@/lib/aiModelList';
 import { LANGUAGE_NAMES } from '@/lib/aiGateway/config';
 import type { AttemptRow, LogRow } from '@/lib/aiGateway/reports';
+import type { AvatarReport } from '@/lib/avatars/reports';
 import { ROUTE_REASON_LABELS, type RouteReason } from '@/lib/aiGateway/routing';
 import { Card, inputClass, LocationBadge, ms, num, secondaryButton, StatusBadge, usd, useJson } from './aiUi';
 
@@ -18,7 +19,7 @@ const reason = (r: string | null) => (r ? (ROUTE_REASON_LABELS[r as RouteReason]
 const featureName = (f: string) => (isAiFeature(f) ? AI_FEATURE_LABELS[f] : f);
 const EMPTY = { from: '', to: '', user: '', feature: '', language: '', model: '', provider: '', location: '', status: '', fallback: '', source: '', requestId: '' };
 
-export default function AiActivityLog() {
+export default function AiActivityLog({ spendEvents }: { spendEvents: AvatarReport['spendEvents'] }) {
   const [filters, setFilters] = useState(EMPTY);
   const [applied, setApplied] = useState(EMPTY);
   const [sort, setSort] = useState<{ key: 'time' | 'cost' | 'tokens' | 'latency'; desc: boolean }>({ key: 'time', desc: true });
@@ -50,6 +51,17 @@ export default function AiActivityLog() {
 
   return (
     <div className="space-y-5">
+      {spendEvents.length > 0 && (
+        <Card title="Spending limits reached" subtitle="Paid AI by UTC day (Live Characters has the settings)">
+          <ul className="text-sm text-slate-700 space-y-1">
+            {spendEvents.slice(0, 5).map((e) => (
+              <li key={`${e.day}-${e.kind}`}>
+                {e.day}: {e.kind === 'alert' ? 'daily alert' : 'daily ceiling, live characters stopped'} at {usd(e.spentUsd)} (limit {usd(e.limitUsd)})
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card title="Filters">
         <form
           className="grid sm:grid-cols-2 lg:grid-cols-6 gap-2"

@@ -14,6 +14,13 @@ export const FRIEND_SCENARIO_LABELS: Record<FriendScenario, string> = {
   cuteGirls: 'Talking to cute girls',
 };
 
+// Who the learner is talking to, shown beside the chat
+export const FRIEND_SCENARIO_PARTNERS: Record<FriendScenario, string> = {
+  orderingFood: 'Your server',
+  souvenirs: 'Your souvenir seller',
+  cuteGirls: 'Your new friend',
+};
+
 // Sent by the page once a voice conversation connects, so the character speaks first; never shown
 export const FRIEND_VOICE_START = '[start]';
 // The same, when a paused conversation carries on

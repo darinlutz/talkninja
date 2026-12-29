@@ -56,6 +56,14 @@ export const RETENTION_RULES = {
     env: 'RETENTION_AI_REQUEST_LOGS_DAYS',
     description: 'AI request records (model, where it ran, timing, tokens, cost), deleted after this many days',
   },
+  // Live characters' sessions (src/lib/avatars): which character and language, times and estimated cost, never content
+  avatarSessions: {
+    action: 'delete',
+    days: 400,
+    minDays: 35,
+    env: 'RETENTION_AVATAR_SESSIONS_DAYS',
+    description: 'Live character session records (character, kind of chat, language, times, estimated cost), deleted after this many days',
+  },
   // AI Management's audit trail of configuration changes (who changed what)
   aiConfigAudit: {
     action: 'delete',

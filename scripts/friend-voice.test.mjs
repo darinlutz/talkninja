@@ -100,7 +100,8 @@ describe('source guards', () => {
     assert.match(chat, /addEventListener\('pagehide'/);
     // Pause ends the call rather than muting it, and Resume keeps the chat
     assert.match(chat, /finish\(null, false, 'paused'\)/);
-    assert.match(chat, /if \(!resuming\) callbacks\.current\.onStart\(\)/);
+    assert.match(chat, /if \(!keepChat\) callbacks\.current\.onStart\(\)/);
+    assert.match(chat, /const keepChat = resuming \|\| next\.scenario !== undefined;/);
     assert.match(chat, /sendContextualUpdate\(conversationSoFar\(/);
     assert.doesNotMatch(chat, /localStorage|sessionStorage|voiceId|agentId/);
   });

@@ -10,13 +10,17 @@ import Training from '@/components/Training';
 import WritingTest from '@/components/WritingTest';
 import ColoredTextArea from '@/components/ColoredTextArea';
 import FriendMessage, { type FriendChatMessage } from '@/components/FriendMessage';
-import FriendVoiceChat, { type FriendVoicePhase } from '@/components/FriendVoiceChat';
+import AvatarPanel from '@/components/avatars/AvatarPanel';
+import SwitchChatDialog from '@/components/avatars/SwitchChatDialog';
+import { useAvatar } from '@/components/avatars/useAvatar';
+import FriendVoiceChat, { type FriendAudio, type FriendVoiceHandle, type FriendVoicePhase, type FriendVoiceView } from '@/components/FriendVoiceChat';
 import SpeakButtons from '@/components/SpeakButtons';
 import type { AlignedSegment } from '@/lib/wordAlignment';
 import type { Language } from '@/lib/translate';
 import type { GrammarToken } from '@/lib/grammarCheck';
 import type { WordCategory } from '@/lib/language';
-import { DEFAULT_FRIEND_SCENARIO, FRIEND_SCENARIO_LABELS, FRIEND_SCENARIOS, type FriendScenario } from '@/lib/friendScenarios';
+import { AVATAR_CHARACTERS, characterForScenario, type AvatarCharacter } from '@/lib/avatars/characters';
+import { DEFAULT_FRIEND_SCENARIO, FRIEND_SCENARIO_LABELS, FRIEND_SCENARIO_PARTNERS, FRIEND_SCENARIOS, type FriendScenario } from '@/lib/friendScenarios';
 import { DEFAULT_LEARN_LANGUAGE, DEFAULT_USER_LANGUAGE, isLanguage, LANGUAGE_CODES } from '@/lib/languages';
 import { nextStepTab, startingProgress, type RecordedActivity } from '@/lib/languageLevels';
 import {
@@ -228,6 +232,16 @@ function Language() {
   const friendVoiceActive = friendVoicePhase !== 'idle';
   // It has the microphone and the speaker, so nothing else may speak
   const friendVoiceTalking = friendVoiceActive && friendVoicePhase !== 'paused';
+  // The live character beside the chat (docs/ai-avatars.md)
+  const friendAvatar = useAvatar();
+  const friendVoiceRef = useRef<FriendVoiceHandle>(null);
+  const [friendVoiceView, setFriendVoiceView] = useState<FriendVoiceView>({ turn: 'off', micMuted: false });
+  const [friendAudio, setFriendAudio] = useState<FriendAudio>({ volume: 1, muted: false });
+  // The learner's Enable Visual Conversations switch and the characters they're offered; null until known
+  const [visual, setVisual] = useState<{ enabled: boolean; characters: Record<AvatarCharacter, boolean> } | null>(null);
+  // The kind of chat chosen during a conversation, until it's confirmed
+  const [friendSwitch, setFriendSwitch] = useState<FriendScenario | null>(null);
+  const friendCharacter = characterForScenario(friendScenario);
   const [friendInputTranslation, setFriendInputTranslation] = useState('');
   // The voice speaking, and whether the friend is a man or a woman: that of the last speaker button pressed. New
   // messages are read aloud in the slow voice
@@ -730,13 +744,61 @@ function Language() {
     }
   };
 
-  // Another kind of chat is a new conversation
-  const handleFriendScenario = (scenario: FriendScenario) => {
+  const chooseFriendScenario = (scenario: FriendScenario) => {
     setFriendScenario(scenario);
-    // She's a woman; the speaker buttons can still change the voice
-    if (scenario === 'cuteGirls') setFriendVoice(FEMALE_VOICE);
+    // The voice of who plays it; the speaker buttons can still read messages in another
+    setFriendVoice(AVATAR_CHARACTERS[characterForScenario(scenario)].gender === 'female' ? FEMALE_VOICE : MALE_VOICE);
+  };
+
+  // Another kind of chat is a new conversation; during one, the learner is asked first
+  const handleFriendScenario = (scenario: FriendScenario) => {
+    if (friendVoiceTalking) {
+      setFriendSwitch(scenario);
+      return;
+    }
+    if (friendVoiceActive) friendVoiceRef.current?.end();
+    chooseFriendScenario(scenario);
     clearFriendChat();
   };
+
+  const confirmFriendSwitch = () => {
+    if (!friendSwitch) return;
+    const next = friendSwitch;
+    setFriendSwitch(null);
+    const sameCharacter = characterForScenario(next) === friendCharacter;
+    chooseFriendScenario(next);
+    // It may have ended while the question was open
+    if (friendVoiceTalking) friendVoiceRef.current?.switchTo(next, sameCharacter);
+  };
+
+  // Off ends the live video at once and the conversation carries on by voice
+  const handleVisual = async (enabled: boolean) => {
+    if (!visual) return;
+    setVisual({ ...visual, enabled });
+    if (!enabled) friendAvatar.stop('disabled');
+    const saved = await fetch('/api/avatars/preference', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }).catch(() => null);
+    if (!saved?.ok) setFriendMessage('Your Visual Conversations choice couldn\'t be saved. It applies until you leave this page.');
+  };
+
+  const showsFriend = shownTab === 'friend';
+  useEffect(() => {
+    if (!showsFriend) return;
+    let isCurrent = true;
+    fetch('/api/avatars/preference', { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((offer) => {
+        if (isCurrent && offer) setVisual(offer);
+      })
+      // Without it, conversations are by voice
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [showsFriend]);
 
   const clearFriendChat = () => {
     setFriendMessages([]);
@@ -1315,11 +1377,33 @@ function Language() {
 
             {/* Friend Tab */}
             {shownTab === 'friend' && (
-              <div>
+              <div className="friend-layout">
+                <div className="friend-character">
+                  <AvatarPanel
+                    character={friendCharacter}
+                    role={FRIEND_SCENARIO_PARTNERS[friendScenario]}
+                    language={learnLanguage}
+                    avatar={friendAvatar}
+                    view={friendVoiceView}
+                    enabled={visual?.enabled ?? null}
+                    available={visual?.characters[friendCharacter] ?? false}
+                    onEnabled={handleVisual}
+                    onReconnect={() => friendVoiceRef.current?.reconnect()}
+                    onMic={() => friendVoiceRef.current?.toggleMute()}
+                    audio={friendAudio}
+                    onAudio={setFriendAudio}
+                  />
+                </div>
+                <SwitchChatDialog
+                  to={friendSwitch}
+                  from={friendScenario}
+                  onConfirm={confirmFriendSwitch}
+                  onCancel={() => setFriendSwitch(null)}
+                />
 
-                <div className="space-y-4">
+                <div className="space-y-4 min-w-0">
                   {/* Kind of chat */}
-                  <fieldset className="friend-scenarios" disabled={friendVoiceActive || friendStatus === 'loading'}>
+                  <fieldset className="friend-scenarios" disabled={friendVoicePhase === 'connecting' || friendStatus === 'loading'}>
                     <legend className="practice-label mb-2">Kind of chat</legend>
                     {FRIEND_SCENARIOS.map((scenario) => (
                       <label
@@ -1362,8 +1446,12 @@ function Language() {
 
                   {/* Talk out loud */}
                   <FriendVoiceChat
+                    handle={friendVoiceRef}
                     language={learnLanguage}
-                    gender={friendVoice}
+                    avatar={friendAvatar}
+                    visual={Boolean(visual?.enabled && visual.characters[friendCharacter])}
+                    audio={friendAudio}
+                    onView={setFriendVoiceView}
                     scenario={friendScenario}
                     difficulty={friendDifficulty}
                     disabled={friendStatus === 'loading' || friendSpeaking !== null}

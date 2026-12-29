@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { aiErrorResponse } from '@/lib/aiErrors';
+import { AVATAR_CHARACTERS, characterForScenario } from '@/lib/avatars/characters';
 import { elevenLabsApiKey } from '@/lib/elevenLabs';
 import { conversationVocabulary, DEFAULT_FRIEND_DIFFICULTY, difficultyInstructions } from '@/lib/friend';
 import { createFriendConversation, friendVoiceSessionsUsed } from '@/lib/friendAgent';
@@ -10,9 +11,8 @@ import { checkPracticeAccess } from '@/lib/practiceAccess';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { isValidTestDifficulty } from '@/lib/readingTest';
 import { isAdmin } from '@/lib/roles';
-import { isVoiceGender } from '@/lib/voiceConfig';
 
-// The Friend tab's voice conversation (src/components/FriendVoiceChat.tsx). Body: { language, gender, scenario,
+// The Friend tab's voice conversation (src/components/FriendVoiceChat.tsx). Body: { language, scenario,
 // difficulty }, each one of a fixed set, so nothing needs a size cap. Answers { token, variables }: a single-use
 // ElevenLabs token the browser connects with, and the conversation's scene, difficulty and vocabulary. The audio and
 // the transcript never come here.
@@ -27,9 +27,9 @@ export async function POST(request: Request) {
   let limit: AiRateLimit | null = null;
   try {
     const body = (await request.json().catch(() => null)) ?? {};
-    const { language, gender, scenario } = body;
-    if (!isLanguage(language) || !isVoiceGender(gender) || !isFriendScenario(scenario)) {
-      return NextResponse.json({ error: 'Choose a language, a voice and a kind of chat' }, { status: 400 });
+    const { language, scenario } = body;
+    if (!isLanguage(language) || !isFriendScenario(scenario)) {
+      return NextResponse.json({ error: 'Choose a language and a kind of chat' }, { status: 400 });
     }
     if (!friendVoiceSupports(language)) {
       return NextResponse.json({ error: `Voice conversations aren't available in ${language} yet. You can still type.` }, { status: 400 });
@@ -37,6 +37,8 @@ export async function POST(request: Request) {
     if (!elevenLabsApiKey()) {
       return NextResponse.json({ error: 'Voice conversations aren\'t set up yet. You can still type.' }, { status: 503 });
     }
+    // The voice of the character who plays this kind of chat (docs/ai-avatars.md)
+    const { gender } = AVATAR_CHARACTERS[characterForScenario(scenario)];
     const requested = Number(body.difficulty);
     const difficulty = isValidTestDifficulty(requested) ? requested : DEFAULT_FRIEND_DIFFICULTY;
 

@@ -74,12 +74,15 @@ const NON_AI_ROUTES = {
 const AI_ENTRY_POINTS =
   /\b(chatModel|structuredModel|getRandomSentence|translateText|translateUiStrings|checkGrammar|chatWithFriend|alignTranslation|pickReadingItem|pickWritingItem|generateReadingTest|generateTestSentence|searchSentenceImage|aiRateLimit)\b/;
 
-const AI_ROUTES = ROUTES.filter((f) => !rel(f).startsWith('src/app/api/admin/') && !(rel(f) in NON_AI_ROUTES) && reachesPaid(f));
+// Starts a paid Runway character. Other routes import the same module only to end one (scripts/avatars.test.mjs checks
+// that this is the only one that starts any)
+const LIVE_CHARACTER_ROUTE = 'src/app/api/avatars/session/route.ts';
+const AI_ROUTES = ROUTES.filter((f) => rel(f) === LIVE_CHARACTER_ROUTE || (!rel(f).startsWith('src/app/api/admin/') && !(rel(f) in NON_AI_ROUTES) && reachesPaid(f)));
 
 describe('AI routes (source guards)', () => {
   test('the AI routes are found', () => {
     // A sanity check on the import walk: these must be among them
-    for (const route of ['translate', 'friend', 'friend/voice', 'speak', 'speech-recognition', 'language/image', 'ui-translate']) {
+    for (const route of ['avatars/session', 'translate', 'friend', 'friend/voice', 'speak', 'speech-recognition', 'language/image', 'ui-translate']) {
       assert.ok(AI_ROUTES.some((f) => rel(f) === `src/app/api/${route}/route.ts`), `${route} should be an AI route`);
     }
   });
