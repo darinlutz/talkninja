@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VisualPreference } from '../src/lib/avatars/visualPreference.ts';
 import { AgentVoice } from '../src/lib/avatars/agentVoice.ts';
 import { AvatarSession } from '../src/lib/avatars/avatarSession.ts';
 import { AVATAR_CHARACTER_KEYS, AVATAR_CHARACTERS, characterForScenario, isAvatarCharacter } from '../src/lib/avatars/characters.ts';
@@ -18,6 +19,47 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`);
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('video availability when starting a conversation', () => {
+  const offer = (available) => Response.json({ enabled: true, characters: { young_lady: available, older_man: false } });
+  test('a new start recovers from an unavailable tab and checks the destination scene', async () => {
+    const preference = new VisualPreference();
+    await preference.refresh(() => {}, async () => offer(false));
+    assert.equal(preference.available('cuteGirls'), false);
+    await preference.refresh(() => {}, async () => offer(true));
+    assert.equal(preference.available('cuteGirls'), true);
+    assert.equal(preference.available('orderingFood'), false);
+  });
+  test('late tab results cannot overwrite Start Talking or the learner’s switch', async () => {
+    const preference = new VisualPreference();
+    let finish;
+    const shown = [];
+    const show = (value) => shown.push(value.enabled);
+    const pending = preference.refresh(show, () => new Promise((resolve) => { finish = resolve; }));
+    await preference.refresh(show, async () => offer(true));
+    finish(offer(false));
+    await pending;
+    assert.deepEqual(shown, [true]);
+    assert.equal(preference.available('cuteGirls'), true);
+    preference.choose(false);
+    assert.equal(preference.available('cuteGirls'), false);
+    await preference.refresh(show, async () => offer(true));
+    assert.deepEqual(shown, [true, false]);
+    assert.equal(preference.available('cuteGirls'), false);
+  });
+  test('a failed first lookup stays voice only and leaving the tab cancels pending results', async () => {
+    const preference = new VisualPreference();
+    const shown = [];
+    const show = (value) => shown.push(value);
+    await preference.refresh(show, async () => Response.error());
+    assert.equal(preference.available('cuteGirls'), false);
+    const pending = preference.refresh(show, async () => offer(true));
+    preference.invalidate();
+    await pending;
+    assert.deepEqual(shown, []);
+    assert.equal(preference.available('cuteGirls'), false);
+  });
+});
 
 describe('which character plays', () => {
   test('talking to women is the Young Lady; every other kind of chat is the Older Man', () => {

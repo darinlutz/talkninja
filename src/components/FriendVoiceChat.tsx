@@ -59,7 +59,8 @@ export type FriendVoiceChatProps = {
   history: { role: 'user' | 'assistant'; content: string }[];
   avatar: AvatarControls;
   // The learner has visual conversations on, and this character is available
-  visual: boolean;
+  refreshVisual: () => Promise<void>;
+  visualAvailable: (scene: FriendScenario) => boolean;
   audio: FriendAudio;
   handle: Ref<FriendVoiceHandle>;
   onView: (view: FriendVoiceView) => void;
@@ -82,7 +83,7 @@ const conversationSoFar = (history: FriendVoiceChatProps['history']) =>
     .join('\n');
 
 export default function FriendVoiceChat(props: FriendVoiceChatProps) {
-  const { language, scenario, difficulty, disabled, visual, audio } = props;
+  const { language, scenario, difficulty, disabled, refreshVisual, audio } = props;
   // These never change; the panel shows the rest (useAvatar.ts)
   const { session: character, start: startCharacter, stop: stopCharacter, listen } = props.avatar;
   const [phase, setPhaseState] = useState<FriendVoicePhase>('idle');
@@ -92,6 +93,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const conversation = useRef<VoiceConversation | null>(null);
   const voice = useRef<AgentVoice | null>(null);
+  const reconnecting = useRef<VoiceConversation | null>(null);
   // Closes the agent's audio
   const closeAudio = useRef<(() => void) | null>(null);
   // Whether ElevenLabs' own playback is audible (not while the character speaks), and the learner's volume
@@ -186,7 +188,11 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
       },
     });
     const tap = await tapAgentAudio(opened, context, (pcm, loudness) => agent.push(pcm, loudness)).catch(() => null);
-    if (!current()) return tap?.close();
+    if (!current()) {
+      tap?.close();
+      void context.close().catch(() => undefined);
+      return;
+    }
     if (!tap) {
       // The agent's voice can't be read in this browser: it's heard as usual, and no character is left running
       void context.close().catch(() => undefined);
@@ -222,7 +228,8 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
     setPhase('connecting');
     setNotice(null);
     // Made during the press, so the browser lets it run
-    const context = visual ? new AudioContext() : null;
+    const availability = refreshVisual();
+    const context = typeof AudioContext === 'function' ? new AudioContext() : null;
     void context?.resume().catch(() => undefined);
     const discard = () => void context?.close().catch(() => undefined);
 
@@ -238,8 +245,15 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
     }
     if (!current()) return discard();
 
+    await availability;
+    if (!current()) return discard();
+    const visual = props.visualAvailable(scene);
+    if (!visual) {
+      discard();
+      if (next.keepCharacter) stopCharacter('disabled');
+    }
     // Billing starts here, after the microphone is allowed. Only this character's: the server picks it
-    const seen = visual && !(next.keepCharacter && character()?.live) ? startCharacter({ scenario: scene, language }) : Promise.resolve();
+    const seen = context && visual && !(next.keepCharacter && character()?.live) ? startCharacter({ scenario: scene, language }) : Promise.resolve();
     const deadline = new Promise<void>((resolve) => setTimeout(resolve, GREETING_WAIT_MS));
 
     try {
@@ -307,7 +321,7 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
       }
       conversation.current = opened;
       applyVolume();
-      if (context) await connectVoice(opened, context, current);
+      if (visual && context) await connectVoice(opened, context, current);
       // The character opens the scene once it can be seen
       await Promise.race([seen, deadline]);
       if (!current()) return;
@@ -346,7 +360,25 @@ export default function FriendVoiceChat(props: FriendVoiceChatProps) {
       if (!keepCharacter) stopCharacter('switched');
       void start(false, { scenario: next, keepCharacter });
     },
-    reconnect: () => void startCharacter({ scenario, language }),
+    reconnect: async () => {
+      const opened = conversation.current;
+      if (!opened || reconnecting.current === opened) return;
+      const current = () => conversation.current === opened;
+      // A conversation started by voice only has no audio tap yet.
+      if (!voice.current) {
+        if (typeof AudioContext !== 'function') return;
+        const context = new AudioContext();
+        void context.resume().catch(() => undefined);
+        reconnecting.current = opened;
+        try {
+          await connectVoice(opened, context, current);
+        } finally {
+          if (reconnecting.current === opened) reconnecting.current = null;
+        }
+        if (!current() || !voice.current) return;
+      }
+      if (props.visualAvailable(scenario)) void startCharacter({ scenario, language });
+    },
   }));
 
   const status =

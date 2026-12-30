@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowUpDown, Eye, EyeOff } from 'lucide-react';
@@ -12,6 +12,7 @@ import ColoredTextArea from '@/components/ColoredTextArea';
 import FriendMessage, { type FriendChatMessage } from '@/components/FriendMessage';
 import AvatarPanel from '@/components/avatars/AvatarPanel';
 import SwitchChatDialog from '@/components/avatars/SwitchChatDialog';
+import { VisualPreference, type VisualOffer } from '@/lib/avatars/visualPreference';
 import { useAvatar } from '@/components/avatars/useAvatar';
 import FriendVoiceChat, { type FriendAudio, type FriendVoiceHandle, type FriendVoicePhase, type FriendVoiceView } from '@/components/FriendVoiceChat';
 import SpeakButtons from '@/components/SpeakButtons';
@@ -19,7 +20,7 @@ import type { AlignedSegment } from '@/lib/wordAlignment';
 import type { Language } from '@/lib/translate';
 import type { GrammarToken } from '@/lib/grammarCheck';
 import type { WordCategory } from '@/lib/language';
-import { AVATAR_CHARACTERS, characterForScenario, type AvatarCharacter } from '@/lib/avatars/characters';
+import { AVATAR_CHARACTERS, characterForScenario } from '@/lib/avatars/characters';
 import { DEFAULT_FRIEND_SCENARIO, FRIEND_SCENARIO_LABELS, FRIEND_SCENARIO_PARTNERS, FRIEND_SCENARIOS, type FriendScenario } from '@/lib/friendScenarios';
 import { DEFAULT_LEARN_LANGUAGE, DEFAULT_USER_LANGUAGE, isLanguage, LANGUAGE_CODES } from '@/lib/languages';
 import { nextStepTab, startingProgress, type RecordedActivity } from '@/lib/languageLevels';
@@ -238,7 +239,8 @@ function Language() {
   const [friendVoiceView, setFriendVoiceView] = useState<FriendVoiceView>({ turn: 'off', micMuted: false });
   const [friendAudio, setFriendAudio] = useState<FriendAudio>({ volume: 1, muted: false });
   // The learner's Enable Visual Conversations switch and the characters they're offered; null until known
-  const [visual, setVisual] = useState<{ enabled: boolean; characters: Record<AvatarCharacter, boolean> } | null>(null);
+  const [preference] = useState(() => new VisualPreference());
+  const [visual, setVisual] = useState<VisualOffer | null>(null);
   // The kind of chat chosen during a conversation, until it's confirmed
   const [friendSwitch, setFriendSwitch] = useState<FriendScenario | null>(null);
   const friendCharacter = characterForScenario(friendScenario);
@@ -774,6 +776,7 @@ function Language() {
   // Off ends the live video at once and the conversation carries on by voice
   const handleVisual = async (enabled: boolean) => {
     if (!visual) return;
+    preference.choose(enabled);
     setVisual({ ...visual, enabled });
     if (!enabled) friendAvatar.stop('disabled');
     const saved = await fetch('/api/avatars/preference', {
@@ -784,21 +787,13 @@ function Language() {
     if (!saved?.ok) setFriendMessage('Your Visual Conversations choice couldn\'t be saved. It applies until you leave this page.');
   };
 
+  const refreshVisual = useCallback(() => preference.refresh(setVisual), [preference]);
   const showsFriend = shownTab === 'friend';
   useEffect(() => {
     if (!showsFriend) return;
-    let isCurrent = true;
-    fetch('/api/avatars/preference', { cache: 'no-store' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((offer) => {
-        if (isCurrent && offer) setVisual(offer);
-      })
-      // Without it, conversations are by voice
-      .catch(() => undefined);
-    return () => {
-      isCurrent = false;
-    };
-  }, [showsFriend]);
+    void refreshVisual();
+    return () => preference.invalidate();
+  }, [showsFriend, refreshVisual, preference]);
 
   const clearFriendChat = () => {
     setFriendMessages([]);
@@ -1449,7 +1444,8 @@ function Language() {
                     handle={friendVoiceRef}
                     language={learnLanguage}
                     avatar={friendAvatar}
-                    visual={Boolean(visual?.enabled && visual.characters[friendCharacter])}
+                    refreshVisual={refreshVisual}
+                    visualAvailable={(scene) => preference.available(scene)}
                     audio={friendAudio}
                     onView={setFriendVoiceView}
                     scenario={friendScenario}
